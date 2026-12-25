@@ -1,0 +1,150 @@
+@import "tailwindcss";
+
+@theme {
+  --font-serif: "Fraunces", Georgia, serif;
+  --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
+
+  --color-canvas: #F6F7F9;
+  --color-surface: #FFFFFF;
+  --color-ink: #111827;
+  --color-ink-muted: #4B5563;
+  --color-ink-subtle: #6B7280;
+  --color-line: #E5E7EB;
+  --color-navy: #162B4D;
+  --color-navy-hover: #0F1F3A;
+  --color-navy-soft: #EEF2F7;
+  --color-crimson: #9E1B32;
+  --color-crimson-soft: #FDF2F4;
+}
+
+@layer base {
+  html,
+  body {
+    font-family: var(--font-sans);
+    background-color: var(--color-canvas);
+    color: var(--color-ink);
+  }
+
+  h1,
+  h2,
+  .font-editorial {
+    font-family: var(--font-serif);
+    text-wrap: balance;
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* Clean Markdown typography for legal prose */
+.legal-prose {
+  color: #1F2937;
+  font-size: 0.9375rem;
+  line-height: 1.7;
+}
+.legal-prose h1 {
+  font-family: var(--font-serif);
+  font-size: 1.5rem;
+  font-weight: 600;
+  color: #111827;
+  margin-top: 1.25rem;
+  margin-bottom: 0.625rem;
+}
+.legal-prose h2 {
+  font-family: var(--font-serif);
+  font-size: 1.2rem;
+  font-weight: 600;
+  color: #162B4D;
+  margin-top: 1.25rem;
+  margin-bottom: 0.5rem;
+  padding-bottom: 0.25rem;
+  border-bottom: 1px solid #E5E7EB;
+}
+.legal-prose h3 {
+  font-family: var(--font-sans);
+  font-size: 0.95rem;
+  font-weight: 700;
+  color: #111827;
+  margin-top: 1rem;
+  margin-bottom: 0.375rem;
+}
+.legal-prose p {
+  margin-bottom: 0.75rem;
+}
+.legal-prose ul,
+.legal-prose ol {
+  margin-left: 1.25rem;
+  margin-bottom: 0.75rem;
+}
+.legal-prose ul {
+  list-style-type: disc;
+}
+.legal-prose ol {
+  list-style-type: decimal;
+}
+.legal-prose li {
+  margin-bottom: 0.35rem;
+}
+.legal-prose strong {
+  font-weight: 600;
+  color: #111827;
+}
+.legal-prose blockquote {
+  border-left: 1px solid #9CA3AF;
+  padding-left: 1rem;
+  margin: 0.875rem 0;
+  color: #4B5563;
+  font-style: italic;
+}
+.legal-prose table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 1rem 0;
+  font-size: 0.875rem;
+}
+.legal-prose th {
+  text-align: left;
+  font-weight: 600;
+  padding: 0.5rem 0.75rem;
+  border-bottom: 1px solid #D1D5DB;
+  background-color: #F9FAFB;
+  color: #162B4D;
+}
+.legal-prose td {
+  padding: 0.5rem 0.75rem;
+  border-bottom: 1px solid #E5E7EB;
+  font-variant-numeric: tabular-nums;
+}
+.legal-prose code {
+  font-family: var(--font-mono);
+  font-size: 0.825rem;
+  background-color: #F3F4F6;
+  padding: 0.1rem 0.35rem;
+  border-radius: 0.25rem;
+}
+.legal-prose a {
+  color: #162B4D;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+  .print-only-full {
+    position: static !important;
+    width: 100% !important;
+    max-width: none !important;
+    border: none !important;
+    box-shadow: none !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    background: #FFFFFF !important;
+  }
+  body {
+    background: #FFFFFF !important;
+  }
+}

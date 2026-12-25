@@ -1,0 +1,6 @@
+{
+  "name": "Lex IA Paraguay",
+  "description": "Plataforma LegalTech especializada en derecho paraguayo con consultor jurídico, análisis de expedientes, redacción legal, investigación con fuentes oficiales, búsqueda semántica y traducción de voz en vivo.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
