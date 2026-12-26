@@ -51,7 +51,6 @@ const isProduction = process.env.NODE_ENV === "production";
 
 const PAID_MODEL_IDS = new Set([
   "gemini-4-carbon",
-  "gemini-4-neon",
   "gemini-nano-banana-3",
   "deep-research-preview-04-2026",
 ]);
