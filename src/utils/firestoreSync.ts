@@ -10,6 +10,7 @@ import {
   onSnapshot,
   orderBy,
   query,
+  runTransaction,
   serverTimestamp,
   setDoc,
   startAfter,
@@ -1403,36 +1404,38 @@ export async function addOrganizationMember(
 
   const orgRef = doc(db, "organizations", safeOrgId);
   const memberRef = doc(db, `organizations/${safeOrgId}/members`, memberUid);
-  const [orgSnap, memberSnap] = await Promise.all([
-    withRetry(() => getDoc(orgRef)),
-    withRetry(() => getDoc(memberRef)),
-  ]);
-  if (!orgSnap.exists()) throw new Error("La organización no existe.");
-  if (memberSnap.exists()) throw new Error("Este UID ya pertenece a la organización.");
+  await withRetry(() =>
+    runTransaction(db, async (transaction) => {
+      const [orgSnap, memberSnap] = await Promise.all([
+        transaction.get(orgRef),
+        transaction.get(memberRef),
+      ]);
+      if (!orgSnap.exists()) throw new Error("La organización no existe.");
+      if (memberSnap.exists()) throw new Error("Este UID ya pertenece a la organización.");
 
-  const orgData = orgSnap.data();
-  const currentUids = Array.isArray(orgData.memberUids)
-    ? orgData.memberUids.filter((value: unknown): value is string => typeof value === "string")
-    : [];
-  if (currentUids.includes(memberUid)) {
-    throw new Error("El UID ya figura en la lista de miembros; actualiza la lista antes de volver a agregarlo.");
-  }
-  if (currentUids.length >= 50) throw new Error("La organización alcanzó el límite de 50 miembros.");
-  const nextUids = [...currentUids, memberUid];
-  const batch = writeBatch(db);
-  batch.update(orgRef, {
-    memberUids: nextUids,
-    memberCount: nextUids.length,
-    updatedAt: serverTimestamp(),
-  });
-  batch.set(memberRef, {
-    uid: memberUid,
-    email: clampStr(email, 200),
-    displayName: clampStr(member.displayName.trim() || email.split("@")[0], 120),
-    role: member.role,
-    joinedAt: serverTimestamp(),
-  });
-  await withRetry(() => batch.commit());
+      const orgData = orgSnap.data();
+      const currentUids = Array.isArray(orgData.memberUids)
+        ? orgData.memberUids.filter((value: unknown): value is string => typeof value === "string")
+        : [];
+      if (currentUids.includes(memberUid)) {
+        throw new Error("El UID ya figura en la lista de miembros; actualiza la lista antes de volver a agregarlo.");
+      }
+      if (currentUids.length >= 50) throw new Error("La organización alcanzó el límite de 50 miembros.");
+      const nextUids = [...currentUids, memberUid];
+      transaction.update(orgRef, {
+        memberUids: nextUids,
+        memberCount: nextUids.length,
+        updatedAt: serverTimestamp(),
+      });
+      transaction.set(memberRef, {
+        uid: memberUid,
+        email: clampStr(email, 200),
+        displayName: clampStr(member.displayName.trim() || email.split("@")[0], 120),
+        role: member.role,
+        joinedAt: serverTimestamp(),
+      });
+    })
+  );
 }
 
 export async function updateOrganizationMemberRole(
@@ -1442,7 +1445,8 @@ export async function updateOrganizationMemberRole(
   role: Exclude<OrgRole, "owner">
 ): Promise<void> {
   const safeOrgId = safeId(orgId, "org");
-  const targetUid = safeId(memberUid, "uid");
+  const targetUid = memberUid.trim();
+  if (!/^[a-zA-Z0-9_-]{3,128}$/.test(targetUid)) throw new Error("UID de miembro inválido.");
   if (targetUid === ownerUid) throw new Error("No se puede modificar el rol del propietario.");
   if (!MANAGED_ORG_ROLES.has(role)) throw new Error("El rol solicitado no está permitido.");
   const orgSnap = await withRetry(() => getDoc(doc(db, "organizations", safeOrgId)));
@@ -1459,28 +1463,31 @@ export async function removeOrganizationMember(
   memberUid: string
 ): Promise<void> {
   const safeOrgId = safeId(orgId, "org");
-  const targetUid = safeId(memberUid, "uid");
+  const targetUid = memberUid.trim();
+  if (!/^[a-zA-Z0-9_-]{3,128}$/.test(targetUid)) throw new Error("UID de miembro inválido.");
   if (targetUid === ownerUid) throw new Error("El propietario no puede quitarse de la organización.");
   const orgRef = doc(db, "organizations", safeOrgId);
   const memberRef = doc(db, `organizations/${safeOrgId}/members`, targetUid);
-  const orgSnap = await withRetry(() => getDoc(orgRef));
-  if (!orgSnap.exists()) throw new Error("La organización no existe.");
-  if (orgSnap.data().ownerId === targetUid) {
-    throw new Error("El propietario no puede ser eliminado de la organización.");
-  }
-  const currentUids = Array.isArray(orgSnap.data().memberUids)
-    ? orgSnap.data().memberUids.filter((value: unknown): value is string => typeof value === "string")
-    : [];
-  if (!currentUids.includes(targetUid)) return;
-  const nextUids = currentUids.filter((uid) => uid !== targetUid);
-  const batch = writeBatch(db);
-  batch.update(orgRef, {
-    memberUids: nextUids,
-    memberCount: nextUids.length,
-    updatedAt: serverTimestamp(),
-  });
-  batch.delete(memberRef);
-  await withRetry(() => batch.commit());
+  await withRetry(() =>
+    runTransaction(db, async (transaction) => {
+      const orgSnap = await transaction.get(orgRef);
+      if (!orgSnap.exists()) throw new Error("La organización no existe.");
+      if (orgSnap.data().ownerId === targetUid) {
+        throw new Error("El propietario no puede ser eliminado de la organización.");
+      }
+      const currentUids = Array.isArray(orgSnap.data().memberUids)
+        ? orgSnap.data().memberUids.filter((value: unknown): value is string => typeof value === "string")
+        : [];
+      if (!currentUids.includes(targetUid)) return;
+      const nextUids = currentUids.filter((uid) => uid !== targetUid);
+      transaction.update(orgRef, {
+        memberUids: nextUids,
+        memberCount: nextUids.length,
+        updatedAt: serverTimestamp(),
+      });
+      transaction.delete(memberRef);
+    })
+  );
 }
 
 export async function logAuditEvent(
