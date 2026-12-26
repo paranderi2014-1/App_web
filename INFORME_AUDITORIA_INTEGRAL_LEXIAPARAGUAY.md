@@ -1,8 +1,18 @@
 # INFORME DE AUDITORÍA TÉCNICA INTEGRAL — LEX IA PARAGUAY
 
 > **Naturaleza del documento**: Auditoría técnica de **solo lectura** (no se modificó código, configuraciones, reglas, índices, dependencias ni datos).
-> **Fecha de corte**: 25 de diciembre de 2026 (`2026-12-25`).
+> **Fecha de corte original**: 25 de diciembre de 2026 (`2026-12-25`). **Actualización operativa**: 26 de diciembre de 2026 (`2026-12-26`).
 > **Regla de rigor**: Cada afirmación diferencia explícitamente entre **hechos comprobados** en los archivos/salidas del entorno, **resultados de ejecuciones previas** y **aspectos no verificables / inferencias**. No se incluyen claves API, tokens, contraseñas ni secretos.
+
+
+### Actualización operativa 26-12-2026
+- Firestore Rules e índices desplegados correctamente en `lexia-paraguay-saas`; no se volvió a desplegar desde GitHub.
+- `server.ts` carga `dotenv/config` antes de inicializar clientes Gemini (commit `59fd739`).
+- Se habilitó escritura GitHub para este repositorio y se trabaja exclusivamente sobre `main`.
+- Se corrigieron scripts de ejecución y pruebas, nombre del paquete, README, especificación de seguridad y CI; se retiró el modelo no expuesto `gemini-4-neon`.
+- Commits de esta ronda: `59fd739`, `47115c2`, `56458e3`, `a137357`, `c7eeb77`, `6faf878`, `44343b4`, `6c78425`, `def8158`, `309bfcb`.
+- **No verificado todavía**: build/tests del commit actual, autenticación Google end-to-end, llamadas Gemini autenticadas, ejecución de producción y comportamiento multiusuario.
+- **No autorizado/ejecutado**: activación de Storage, facturación, modelos pagos, publicación o cambios de datos de usuarios.
 
 ---
 
@@ -11,17 +21,17 @@
 | Atributo | Valor comprobado | Fuente / Observación |
 | :--- | :--- | :--- |
 | **Nombre comercial / app** | `Lex IA Paraguay` | `metadata.json` (`name`), `index.html` (`<title>`) |
-| **Nombre en `package.json`** | `react-example` *(placeholder sin renombrar)* | `package.json:2` |
+| **Nombre en `package.json`** | `lex-ia-paraguay` | `package.json` actualizado el 26-12-2026 |
 | **Versión en `package.json`** | `0.0.0` (`private: true`, `"type": "module"`) | `package.json:3-5` |
 | **Descripción** | Plataforma LegalTech especializada en derecho paraguayo con consultor jurídico, análisis de expedientes, redacción legal, investigación con fuentes oficiales, búsqueda semántica y traducción de voz en vivo. | `metadata.json:3` |
 | **Applet ID (AI Studio)** | `35291e2d-5824-4462-879a-a65c54a6d115` | Contexto de plataforma |
 | **Capacidades declaradas** | `MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API`; permiso de frame: `["microphone"]` | `metadata.json:4-5` |
-| **Repositorio GitHub / Rama / Commit** | **No verificable desde este entorno** | `/app/applet` no contiene `.git` (`fatal: not a git repository`). No hay metadatos de remote, rama ni SHA de commit. |
+| **Repositorio GitHub / Rama / Commit** | `paranderi2014-1/App_web` / `main` / `309bfcbc22dba5fb4741d2c9e9220171a1781a98` (corte de esta actualización) | Conector GitHub; commit consultado en rama `main`. |
 | **Entorno de ejecución** | Linux, Node.js `v22.24.0`, Bun `1.4.5`, Express `^4.21.2` + Vite `^8.3.0` en puerto `3000` | `node -v`, `bun -v`, `server.ts:50` |
 | **URL de desarrollo** | `https://ais-dev-goaxra37j7yfma2igaxuuq-315980011142.us-east1.run.app` | Metadatos de sesión |
 | **URL compartida (preview)** | `https://ais-pre-goaxra37j7yfma2igaxuuq-315980011142.us-east1.run.app` | Metadatos de sesión |
 | **Usuario propietario reportado** | `paranderi2014@gmail.com` | Metadatos de sesión |
-| **Estado general** | **Código compilable, tipado limpio, 16/16 pruebas unitarias OK, 0 vulnerabilidades en dependencias (`bun audit`). Bloqueo principal para producción real**: reglas e índices de Firestore aún **no desplegados** en `lexia-paraguay-saas` y Storage **no inicializado**. | Ver secciones 3, 8, 9 y 10 |
+| **Estado general** | El informe original reportó build y pruebas previas; los resultados aún deben repetirse sobre el estado actual de GitHub. **Firestore Rules e índices sí fueron desplegados** en `lexia-paraguay-saas` el 26-12-2026 (`Deploy complete!`). Storage permanece sin habilitar deliberadamente. No se acreditó todavía un smoke test integral real ni despliegue público. | Actualización operativa del 26-12-2026; ver secciones 3, 8, 9 y 10 |
 
 ---
 
@@ -112,7 +122,7 @@
     └── unit.test.ts
 ```
 
-> **Ausencias notables verificadas**: no existe `README.md`, `.git/`, `.github/` (CI/CD), `Dockerfile`, ni pruebas E2E (Playwright/Cypress).
+ > **Ausencias / límites**: existe `README.md` y se agregó `.github/workflows/ci.yml` para CI; no se acreditan pruebas E2E de navegador (Playwright/Cypress) ni `Dockerfile`. La integración de GitHub se realiza por conector, por lo que no se dispone de `.git/` local en este entorno.
 
 ### 2.3 Inventario y función de cada archivo importante
 
@@ -353,7 +363,7 @@ Existen **10 índices compuestos** (`queryScope: COLLECTION`), todos por `ownerI
 | **Validación de entradas y archivos** | Zod en todos los endpoints JSON. Archivos limitados a 20 MB en memoria (`multer`), extensión + MIME + magic bytes, anti zip-bomb (`assertSafeZipArchive`), extractor XML seguro sin `eval` ni librerías vulnerables (`xlsx` fue reemplazada por `jszip`). |
 | **Protección XSS / Secretos** | Cero `dangerouslySetInnerHTML`, `innerHTML`, `outerHTML`, `eval(`, `document.write` o `AIza` en `src/`/`server/`. `export.ts` construye `#lex-print-root` con `textContent`. `GEMINI_API_KEY` solo en servidor. |
 | **Headers y CORS** | `X-Content-Type-Options: nosniff`, `Referrer-Policy`, `Permissions-Policy: microphone=(self)`, `x-powered-by` deshabilitado, validación estricta de `Origin` (sin wildcard CORS). No envía `X-Frame-Options` por compatibilidad con el iframe de AI Studio. |
-| **Riesgos identificados** | (1) **Reglas aún no desplegadas** en `lexia-paraguay-saas`. (2) **Rate limiters y `researchOwners` en memoria**: se reinician al redesplegar y no se comparten entre múltiples instancias Cloud Run. (3) **Sin CSP (`Content-Security-Policy`)** explícita. (4) **Sin `checkRevoked: true`** en `verifyIdToken` (decisión deliberada para no exigir IAM de service account en proyectos sin permisos admin). (5) **No se comparten documentos entre miembros de la misma org** (todos viven bajo `/users/{uid}/`). (6) **`storage.rules` usa `contentType` enviado por cliente** (mitigado parcialmente en backend por magic bytes). (7) **`localStorage` almacena borradores/chats en modo invitado** sin cifrado adicional en dispositivos compartidos. |
+| **Riesgos identificados** | (1) **Rate limiters y `researchOwners` en memoria**: se reinician al redesplegar y no se comparten entre múltiples instancias Cloud Run. Las reglas e índices Firestore ya fueron desplegados el 26-12-2026; el despliegue no equivale a prueba E2E. (3) **Sin CSP (`Content-Security-Policy`)** explícita. (4) **Sin `checkRevoked: true`** en `verifyIdToken` (decisión deliberada para no exigir IAM de service account en proyectos sin permisos admin). (5) **No se comparten documentos entre miembros de la misma org** (todos viven bajo `/users/{uid}/`). (6) **`storage.rules` usa `contentType` enviado por cliente** (mitigado parcialmente en backend por magic bytes). (7) **`localStorage` almacena borradores/chats en modo invitado** sin cifrado adicional en dispositivos compartidos. |
 
 ---
 
@@ -380,7 +390,7 @@ Existen **10 índices compuestos** (`queryScope: COLLECTION`), todos por `ownerI
 - **URL compartida (Preview)**: `https://ais-pre-goaxra37j7yfma2igaxuuq-315980011142.us-east1.run.app`
 - **Dominio de producción personalizado**: **no configurado / no verificable**.
 - **Configuraciones pendientes**:
-  1. Desplegar `firestore.rules` y `firestore.indexes.json` en `lexia-paraguay-saas`.
+  1. **COMPLETADO**: desplegar `firestore.rules` y `firestore.indexes.json` en `lexia-paraguay-saas`; el usuario confirmó `Deploy complete!` el 26-12-2026.
   2. Verificar manualmente en Firebase Console: Google Sign-In habilitado, `(default)` en modo producción y dominios autorizados (`ais-dev`, `ais-pre` y dominio final).
   3. Validar ejecución real de `npm run start` (`node server.ts`) en Node 22 o ajustar script de arranque con bundle/tsx.
   4. Inicializar Firebase Storage (opcional, solo si se habilitarán adjuntos persistentes en nube) y desplegar `storage.rules`.
@@ -397,10 +407,10 @@ Existen **10 índices compuestos** (`queryScope: COLLECTION`), todos por `ownerI
 3. **Verificar comando de arranque en producción (`"start": "node server.ts"`)**: comprobar si el runtime final ejecuta TS nativo sin errores (por ejemplo, `server.ts` contiene `import ...` con extensiones `.ts` y sintaxis de tipos TypeScript, `interface`/`type`/enums).
 
 ### Altos
-4. **Mover `dotenv.config()` antes de importar `server/gemini.ts`** (`import "dotenv/config"` en línea 1 de `server.ts`) para evitar `GEMINI_API_KEY === undefined` fuera de AI Studio.
+4. **COMPLETADO EN CÓDIGO**: `server.ts` inicia con `import "dotenv/config"` antes de importar módulos que leen `GEMINI_API_KEY` (commit `59fd739`).
 5. **Implementar gestión de miembros en `AccountView.tsx`**: invitar por UID/email, cambiar roles y revocar acceso usando `writeBatch` atómico sincronizado con `memberUids` y `memberCount`.
 6. **Definir estrategia real de colaboración multiusuario (estudios)**: si dos abogados de la misma organización deben compartir expedientes, crear colecciones compartidas o duplicar reglas bajo `/organizations/{orgId}/...` con control RBAC (actualmente todo vive en `/users/{uid}/...`).
-7. **Sincronizar/confirmar el estado con GitHub** (`paranderi2014-1/App_web`, rama `main`), ya que `/app/applet` no posee `.git`.
+7. **COMPLETADO**: código sincronizado y actualizado directamente en `paranderi2014-1/App_web`, rama `main`; commit actual al corte `309bfcbc22dba5fb4741d2c9e9220171a1781a98`.
 8. **Inicializar Firebase Storage y desplegar `storage.rules`** cuando se autorice almacenar archivos originales (PDF/DOCX/imágenes) en la nube.
 
 ### Medios
@@ -408,12 +418,12 @@ Existen **10 índices compuestos** (`queryScope: COLLECTION`), todos por `ownerI
 10. **Ampliar el corpus y RAG**: incorporar textos íntegros de artículos clave, jurisprudencia real de la CSJ (`csj.gov.py` / `pj.gov.py`), resoluciones DNIT/DNCP y URLs directas verificadas de BACN para `ley-6480-eas`, `ley-4017-firma` y `ley-7143-dnit`.
 11. **Indexar semánticamente los documentos subidos en Expedientes** para RAG documental real sobre el archivo propio del usuario.
 12. **Agregar cabecera `Content-Security-Policy` (CSP)** compatible con el iframe de AI Studio y Firebase Auth/Google Fonts.
-13. **Configurar ESLint para `src/` y `server/`**, además de un `README.md` y suite mínima de pruebas E2E (Playwright).
+13. **PARCIAL**: README creado/actualizado y CI agregado; ESLint sigue limitado a reglas Firebase. Falta configurar lint de TypeScript/React y pruebas E2E de navegador.
 14. **Verificación periódica de constantes legales (`src/utils/paraguayLegal.ts`)**: confirmar vigencia actual de salario mínimo (`Gs. 3.044.000` / Decreto N° 6.225) y feriados decretados del año en curso.
 
 ### Bajos
-15. Renombrar `package.json` `"name": "react-example"` a `"lex-ia-paraguay"`.
-16. Limpiar referencia no usada a `gemini-4-neon` en `PAID_MODEL_IDS`/`isValidModelId` o exponerla si corresponde.
+15. **COMPLETADO**: nombre de paquete actualizado a `lex-ia-paraguay` en `package.json` y lockfiles.
+16. **COMPLETADO**: se retiró `gemini-4-neon` de la lista de modelos permitidos y del allowlist de pago porque no se expone en capacidades; se actualizó `.env.example`.
 17. Reevaluar si se requiere UI de planes/facturación (actualmente `plan` está bloqueado en `'gratuito'`).
 18. Considerar cifrado o advertencia más visible en modo invitado sobre persistencia local en dispositivos compartidos.
 19. Evaluar migración de `ScriptProcessorNode` (deprecado en navegadores modernos) a `AudioWorkletNode` en `VoiceLiveView.tsx`.
@@ -447,13 +457,13 @@ Existen **10 índices compuestos** (`queryScope: COLLECTION`), todos por `ownerI
 
 ## 12. PLAN FINAL DE TERMINACIÓN (SIN RECONSTRUIR)
 
-1. **Despliegue de seguridad Firestore** *(externo, 5 min)*: ejecutar `firebase login && firebase deploy --only firestore:rules,firestore:indexes --project lexia-paraguay-saas` desde Cloud Shell o terminal local autorizada.
-2. **Validación de arranque en producción** *(bajo esfuerzo)*: mover `dotenv.config()` al tope (`import "dotenv/config"`) y probar `NODE_ENV=production npm run build && npm run start` (ajustando el script `start` a `tsx`/bundle JS si Node 22 rechaza alguna sintaxis TS directa).
+1. **COMPLETADO**: Firestore Rules e índices ya desplegados en `lexia-paraguay-saas` el 26-12-2026. No repetir el despliegue sin cambios revisados.
+2. **PARCIAL**: carga de entorno corregida y script `start` cambiado a `tsx server.ts`, evitando depender del soporte experimental TS de Node. Falta ejecutar `NODE_ENV=production npm run build && npm run start` en un entorno con secretos válidos.
 3. **Prueba integral real (Smoke Test E2E)**: iniciar sesión con Google en la URL desplegada, validar bootstrap `personal_{uid}`, ejecutar al menos una operación real en Chat Ley Py, Expedientes (PDF/DOCX), Redactor, Investigación web, Búsqueda semántica, Calculadoras y Cuenta (exportación JSON + modo oscuro + recarga).
 4. **Habilitación opcional de Storage y modelos pagos**: solo cuando decidas activar facturación, inicializar Storage + desplegar `storage.rules` y configurar `ENABLE_PAID_MODELS="true"`.
 5. **Evolución SaaS multiusuario** *(fase siguiente)*: agregar UI de invitación/revocación de miembros en `AccountView.tsx` y definir si los expedientes del estudio pasarán a rutas compartidas bajo `/organizations/{orgId}/...`.
-6. **Consolidación de calidad**: actualizar `security_spec.md`, agregar `README.md`, sincronizar cambios con GitHub (`paranderi2014-1/App_web`, `main`), extender ESLint a `src/` y `server/`, y ampliar progresivamente el corpus jurídico con jurisprudencia real CSJ y enlaces directos verificados de BACN.
+6. **PARCIAL**: `security_spec.md` y `README.md` actualizados; sincronización en `main` y workflow CI agregados. Falta ESLint de TypeScript/React, E2E y ampliación jurídica sustentada en fuentes oficiales.
 7. **Publicación controlada**: publicar una vez completados los pasos 1–3, verificando dominio autorizado en Firebase Auth y cuotas de Gemini/Firestore.
 
 ---
-*Informe generado en modo de solo lectura. No se modificó ningún archivo existente del proyecto; únicamente se creó `/INFORME_AUDITORIA_INTEGRAL_LEXIAPARAGUAY.md`.*
+*Informe original generado en modo de solo lectura el 25-12-2026. Esta versión fue actualizada el 26-12-2026 para reflejar el estado del repositorio y las correcciones posteriores; no sustituye la verificación de build, pruebas y despliegue final.**
