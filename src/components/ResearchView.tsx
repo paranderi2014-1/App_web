@@ -412,15 +412,81 @@ export function ResearchView({
             </div>
           )}
 
-          {deepReport && (
-            <div className="bg-white border border-[#E5E7EB] p-6 space-y-4">
-              <div className="flex items-center justify-between border-b border-[#E5E7EB] pb-2">
-                <h2 className="text-sm font-semibold text-[#111827]">
-                  Informe profundo ({deepStatus})
-                </h2>
-                <ExportButtons title={deepPrompt.slice(0, 60) || "Investigación profunda"} content={deepReport} />
+          {(deepReport || deepThoughts.length > 0 || deepQueries.length > 0 || deepSources.length > 0) && (
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+              <div className="lg:col-span-8 space-y-4">
+                {(deepThoughts.length > 0 || deepQueries.length > 0) && (
+                  <details className="bg-white border border-[#E5E7EB] p-4 text-xs text-[#4B5563]">
+                    <summary className="font-semibold text-[#111827] cursor-pointer">
+                      Razonamiento y consultas ejecutadas ({deepThoughts.length} pasos · {deepQueries.length} búsquedas)
+                    </summary>
+                    <div className="mt-3 space-y-3">
+                      {deepQueries.length > 0 && (
+                        <div>
+                          <p className="font-medium text-[#111827] mb-1">Consultas realizadas</p>
+                          <ul className="list-disc ml-5 space-y-1">
+                            {deepQueries.map((q, idx) => (
+                              <li key={`${q}-${idx}`}>{q}</li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
+                      {deepThoughts.length > 0 && (
+                        <div>
+                          <p className="font-medium text-[#111827] mb-1">Etapas de análisis</p>
+                          <ul className="list-disc ml-5 space-y-1">
+                            {deepThoughts.map((t, idx) => (
+                              <li key={idx}>{t}</li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
+                    </div>
+                  </details>
+                )}
+
+                {deepReport && (
+                  <article className="bg-white border border-[#E5E7EB] p-6 space-y-4">
+                    <div className="flex items-center justify-between border-b border-[#E5E7EB] pb-2">
+                      <h2 className="text-sm font-semibold text-[#111827]">
+                        Informe profundo ({deepStatus})
+                      </h2>
+                      <ExportButtons
+                        title={deepPrompt.slice(0, 60) || "Investigación profunda"}
+                        content={deepReport}
+                      />
+                    </div>
+                    <MarkdownContent content={deepReport} />
+                  </article>
+                )}
               </div>
-              <MarkdownContent content={deepReport} />
+
+              <aside className="lg:col-span-4 bg-white border border-[#E5E7EB] p-5 space-y-3">
+                <h2 className="text-sm font-semibold text-[#111827]">
+                  Fuentes citadas ({deepSources.length})
+                </h2>
+                {deepSources.length === 0 ? (
+                  <p className="text-xs text-[#6B7280]">No se devolvieron enlaces externos.</p>
+                ) : (
+                  <div className="divide-y divide-[#E5E7EB]">
+                    {deepSources.map((src) => (
+                      <a
+                        key={src.url}
+                        href={src.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="block py-2.5 text-xs text-[#162B4D] hover:text-[#9E1B32]"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <span className="font-medium leading-snug">{src.title || src.url}</span>
+                          <ExternalLink className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                        </div>
+                        <p className="mt-0.5 text-[11px] text-[#6B7280] truncate">{src.url}</p>
+                      </a>
+                    ))}
+                  </div>
+                )}
+              </aside>
             </div>
           )}
         </div>

@@ -23,8 +23,10 @@ import {
   Menu,
   MessageSquare,
   Mic,
+  Moon,
   Search,
   Settings,
+  Sun,
   UploadCloud,
   Wifi,
   WifiOff,
@@ -166,6 +168,14 @@ function mergeById<T extends { id: string }>(
 export default function App() {
   const [view, setView] = useState<AppView>(readInitialViewFromUrl);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [theme, setTheme] = useState<"light" | "dark">(() => {
+    try {
+      return localStorage.getItem("lex_ia_py_theme") === "dark" ? "dark" : "light";
+    } catch {
+      return "light";
+    }
+  });
+  const [corpusCount, setCorpusCount] = useState<number | undefined>(undefined);
 
   const [authReady, setAuthReady] = useState(false);
   const [cloudLoading, setCloudLoading] = useState(false);
@@ -230,16 +240,41 @@ export default function App() {
     activeUnsubsRef.current = [];
   }, []);
 
-  // Load server capabilities on mount
+  // Load server capabilities and official corpus count on mount
   useEffect(() => {
     let active = true;
     void fetchServerCapabilities().then((caps) => {
       if (active) setCapabilities(caps);
     });
+    fetch("/api/corpus")
+      .then((r) => r.json())
+      .then((data) => {
+        if (active && Array.isArray(data?.items)) {
+          setCorpusCount(data.items.length);
+        }
+      })
+      .catch(() => {
+        // Non-blocking fallback
+      });
     return () => {
       active = false;
     };
   }, []);
+
+  // Persist and apply light/dark theme class
+  useEffect(() => {
+    const root = document.documentElement;
+    if (theme === "dark") {
+      root.classList.add("dark");
+    } else {
+      root.classList.remove("dark");
+    }
+    try {
+      localStorage.setItem("lex_ia_py_theme", theme);
+    } catch {
+      // ignore storage errors
+    }
+  }, [theme]);
 
   // URL history synchronization (Back / Forward + deep links)
   useEffect(() => {
@@ -946,6 +981,20 @@ export default function App() {
             </div>
 
             <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => setTheme((t) => (t === "dark" ? "light" : "dark"))}
+                title={theme === "dark" ? "Cambiar a modo claro" : "Cambiar a modo oscuro"}
+                aria-label={theme === "dark" ? "Cambiar a modo claro" : "Cambiar a modo oscuro"}
+                className="inline-flex items-center justify-center p-1.5 border border-[#E5E7EB] rounded-md text-[#374151] hover:bg-[#F3F4F6] cursor-pointer"
+              >
+                {theme === "dark" ? (
+                  <Sun className="w-3.5 h-3.5" />
+                ) : (
+                  <Moon className="w-3.5 h-3.5" />
+                )}
+              </button>
+
               {/* Mobile & Desktop Connectivity + Account Status */}
               <button
                 type="button"
@@ -1014,6 +1063,8 @@ export default function App() {
                 chats={chats}
                 docs={docs}
                 drafts={drafts}
+                corpusCount={corpusCount}
+                isAuthenticated={Boolean(user)}
               />
             )}
 

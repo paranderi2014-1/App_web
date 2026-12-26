@@ -25,6 +25,7 @@ import {
 } from "../src/utils/paraguayLegal.ts";
 import { partitionMigrationItems } from "../src/utils/migration.ts";
 import { verifyLiveOrgMembership } from "../server/auth.ts";
+import { PARAGUAY_LEGAL_CORPUS } from "../server/legalCorpus.ts";
 
 test("security: PDF magic bytes reject spoofed extensions", () => {
   const fakePdf = Buffer.from("not a pdf at all");
@@ -257,4 +258,26 @@ test("security: assertSafeZipArchive rejects archives exceeding 500 entries", as
 test("security: isAllowedOrigin accepts same-host / localhost and blocks cross-origin", () => {
   assert.equal(isAllowedOrigin({ headers: { host: "localhost:3000", origin: "http://localhost:3000" } } as any), true);
   assert.equal(isAllowedOrigin({ headers: { host: "localhost:3000", origin: "https://evil.example.com" } } as any), false);
+});
+
+test("legal corpus: unique IDs, valid official HTTPS URLs, legal statuses, and corrected Paraguayan norms", () => {
+  const validStatuses = new Set(["vigente", "modificada", "derogada", "jurisprudencia", "proyecto"]);
+  const seenIds = new Set<string>();
+  for (const item of PARAGUAY_LEGAL_CORPUS) {
+    assert.equal(seenIds.has(item.id), false, `Duplicate corpus id: ${item.id}`);
+    seenIds.add(item.id);
+    assert.ok(item.sourceUrl.startsWith("https://"), `Invalid URL for ${item.id}`);
+    assert.ok(validStatuses.has(item.status), `Invalid status for ${item.id}: ${item.status}`);
+    assert.ok(item.organ.trim().length > 0, `Missing organ for ${item.id}`);
+  }
+
+  const byId = new Map(PARAGUAY_LEGAL_CORPUS.map((i) => [i.id, i]));
+  assert.ok(byId.get("ley-6480-eas")?.citation.includes("6480/2020"));
+  assert.equal(byId.get("ley-6480-eas")?.status, "vigente");
+  assert.ok(byId.get("ley-6446-bf")?.title.toLowerCase().includes("beneficiarios finales"));
+  assert.equal(byId.get("ley-4017-firma")?.status, "derogada");
+  assert.equal(byId.get("ley-6822-confianza")?.status, "vigente");
+  assert.ok(byId.get("ley-7143-dnit")?.citation.includes("7143/2023"));
+  assert.ok(byId.get("cp-art-187")?.citation.includes("187"));
+  assert.ok(!byId.get("cp-art-187")?.citation.includes("184a"));
 });

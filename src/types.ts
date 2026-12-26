@@ -160,12 +160,36 @@ export interface CustomSemanticDoc {
   orgId?: string;
 }
 
+export type LegalStatus =
+  | "vigente"
+  | "modificada"
+  | "derogada"
+  | "jurisprudencia"
+  | "proyecto";
+
+export interface LegalCorpusItem {
+  id: string;
+  citation: string;
+  title: string;
+  area: string;
+  year: string;
+  status: LegalStatus;
+  organ: string;
+  statusNote?: string;
+  summary: string;
+  sourceLabel: string;
+  sourceUrl: string;
+}
+
 export interface SemanticResultItem {
   id: string;
   citation: string;
   title: string;
   area: string;
   year: string;
+  status?: LegalStatus;
+  organ?: string;
+  statusNote?: string;
   summary: string;
   sourceLabel: string;
   sourceUrl: string;

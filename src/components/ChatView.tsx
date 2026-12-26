@@ -51,7 +51,7 @@ const ALL_MODEL_MODES = [
 const SUGGESTED_PROMPTS = [
   "¿Cuáles son los requisitos y plazos para promover una Acción de Amparo según el Art. 134 de la Constitución Nacional?",
   "¿Cómo se calcula la indemnización por despido injustificado de un trabajador con 6 años de antigüedad en Paraguay?",
-  "Compara constituir una EAS (Ley 6446/19) versus una S.R.L. en términos de capital, plazos y tributación IRE/IDU.",
+  "Compara constituir una EAS (Ley 6480/2020) versus una S.R.L. en términos de capital, plazos, reporte de beneficiarios finales (Ley 6446/2019) y tributación IRE/IDU.",
   "¿Qué cláusulas abusivas son nulas en contratos de adhesión según la Ley 1334/98 de Defensa del Consumidor?",
 ];
 

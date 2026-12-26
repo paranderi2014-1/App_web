@@ -615,7 +615,7 @@ export function DocumentsView({
       <ConfirmDialog
         open={Boolean(deleteTarget)}
         title="¿Eliminar este expediente?"
-        description={`Se eliminará «${deleteTarget?.analysis.titulo ?? ""}», su historial de preguntas y el archivo asociado en Storage.`}
+        description={`Se eliminará «${deleteTarget?.analysis.titulo ?? ""}», su historial de preguntas y el archivo asociado (si Storage está habilitado).`}
         onConfirm={confirmDelete}
         onCancel={() => setDeleteTarget(null)}
       />

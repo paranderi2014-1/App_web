@@ -1,6 +1,11 @@
-import { useMemo, useRef, useState } from "react";
-import { Edit2, ExternalLink, Paperclip, Plus, Search, Trash2, X } from "lucide-react";
-import type { CustomSemanticDoc, SemanticResultItem } from "../types.ts";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { BookOpen, Edit2, ExternalLink, Paperclip, Plus, Search, Trash2, X } from "lucide-react";
+import type {
+  CustomSemanticDoc,
+  LegalCorpusItem,
+  LegalStatus,
+  SemanticResultItem,
+} from "../types.ts";
 import { authenticatedFetch } from "../utils/api.ts";
 import { ConfirmDialog } from "./ConfirmDialog.tsx";
 import { ExportButtons } from "./ExportButtons.tsx";
@@ -12,6 +17,39 @@ interface SemanticSearchViewProps {
   onDeleteCorpusItem?: (itemId: string) => void;
   isAuthenticated: boolean;
   onRequireSignIn?: () => void;
+}
+
+const STATUS_META: Record<LegalStatus, { label: string; className: string }> = {
+  vigente: {
+    label: "Vigente",
+    className: "text-[#166534] bg-[#F0FDF4] border border-[#BBF7D0]",
+  },
+  modificada: {
+    label: "Modificada",
+    className: "text-[#92400E] bg-[#FFFBEB] border border-[#FDE68A]",
+  },
+  derogada: {
+    label: "Derogada",
+    className: "text-[#9E1B32] bg-[#FDF2F4] border border-[#F5C2CB]",
+  },
+  jurisprudencia: {
+    label: "Jurisprudencia",
+    className: "text-[#162B4D] bg-[#EEF2F7] border border-[#CBD5E1]",
+  },
+  proyecto: {
+    label: "Proyecto",
+    className: "text-[#4B5563] bg-[#F3F4F6] border border-[#D1D5DB]",
+  },
+};
+
+function StatusBadge({ status }: { status?: LegalStatus }) {
+  if (!status) return null;
+  const meta = STATUS_META[status] ?? STATUS_META.vigente;
+  return (
+    <span className={`inline-flex items-center px-2 py-0.5 text-[11px] font-medium rounded ${meta.className}`}>
+      {meta.label}
+    </span>
+  );
 }
 
 export function SemanticSearchView({
@@ -35,7 +73,31 @@ export function SemanticSearchView({
   const [showAddForm, setShowAddForm] = useState(false);
   const [filterText, setFilterText] = useState("");
   const [deleteTarget, setDeleteTarget] = useState<CustomSemanticDoc | null>(null);
+  const [officialCorpus, setOfficialCorpus] = useState<LegalCorpusItem[]>([]);
+  const [corpusLoading, setCorpusLoading] = useState(true);
+  const [corpusFilter, setCorpusFilter] = useState("");
+  const [corpusStatus, setCorpusStatus] = useState<"todas" | LegalStatus>("todas");
   const mediaInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    let active = true;
+    fetch("/api/corpus")
+      .then((r) => r.json())
+      .then((data) => {
+        if (active && Array.isArray(data?.items)) {
+          setOfficialCorpus(data.items);
+        }
+      })
+      .catch(() => {
+        // Non-blocking fallback
+      })
+      .finally(() => {
+        if (active) setCorpusLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const filteredCustomDocs = useMemo(() => {
     const q = filterText.trim().toLowerCase();
@@ -47,6 +109,21 @@ export function SemanticSearchView({
         d.summary.toLowerCase().includes(q)
     );
   }, [customDocs, filterText]);
+
+  const filteredOfficialCorpus = useMemo(() => {
+    const q = corpusFilter.trim().toLowerCase();
+    return officialCorpus.filter((item) => {
+      if (corpusStatus !== "todas" && item.status !== corpusStatus) return false;
+      if (!q) return true;
+      return (
+        item.title.toLowerCase().includes(q) ||
+        item.citation.toLowerCase().includes(q) ||
+        item.area.toLowerCase().includes(q) ||
+        item.organ.toLowerCase().includes(q) ||
+        item.summary.toLowerCase().includes(q)
+      );
+    });
+  }, [officialCorpus, corpusFilter, corpusStatus]);
 
   const handleSearch = async (e?: React.FormEvent, presetQuery?: string) => {
     if (e) e.preventDefault();
@@ -115,7 +192,10 @@ export function SemanticSearchView({
   };
 
   const resultsExportText = results
-    .map((r, i) => `${i + 1}. ${r.title} (${r.citation}) — ${(r.score * 100).toFixed(1)}%\n${r.summary}\n${r.sourceUrl || ""}`)
+    .map(
+      (r, i) =>
+        `${i + 1}. ${r.title} (${r.citation}) [${r.status?.toUpperCase() ?? "VIGENTE"}] — ${(r.score * 100).toFixed(1)}%\n${r.organ ? `Órgano: ${r.organ}\n` : ""}${r.summary}\n${r.sourceUrl || ""}`
+    )
     .join("\n\n");
 
   return (
@@ -123,11 +203,11 @@ export function SemanticSearchView({
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div className="space-y-1">
           <h1 className="text-2xl font-semibold text-[#111827]">
-            Búsqueda Semántica y Multimodal
+            Búsqueda Semántica y Biblioteca Jurídica
           </h1>
           <p className="text-sm text-[#4B5563]">
-            Encuentra normas paraguayas y cláusulas propias por significado real usando embeddings
-            vectoriales (gemini-embedding-2) y similitud del coseno.
+            Consulta el índice de normas oficiales de Paraguay por estado de vigencia, ejecuta
+            búsquedas vectoriales (gemini-embedding-2) y administra tus cláusulas propias.
           </p>
         </div>
 
@@ -257,17 +337,28 @@ export function SemanticSearchView({
             {results.map((item) => (
               <div key={item.id} className="p-5 space-y-2">
                 <div className="flex flex-wrap items-start justify-between gap-2">
-                  <div>
-                    <p className="text-xs text-[#9E1B32] font-medium">
-                      {item.area} · {item.citation}
-                    </p>
+                  <div className="space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <p className="text-xs text-[#9E1B32] font-medium">
+                        {item.area} · {item.citation}
+                      </p>
+                      <StatusBadge status={item.status} />
+                    </div>
                     <h3 className="text-base font-semibold text-[#111827]">{item.title}</h3>
+                    {item.organ && (
+                      <p className="text-[11px] text-[#6B7280]">Órgano / Fuente: {item.organ}</p>
+                    )}
                   </div>
                   <span className="text-xs font-mono text-[#162B4D] bg-[#EEF2F7] px-2 py-0.5">
                     {(item.score * 100).toFixed(1)}%
                   </span>
                 </div>
                 <p className="text-sm text-[#374151] leading-relaxed">{item.summary}</p>
+                {item.statusNote && (
+                  <p className="text-xs text-[#4B5563] bg-[#F9FAFB] border-l-2 border-[#162B4D] px-3 py-1.5">
+                    {item.statusNote}
+                  </p>
+                )}
                 {item.sourceUrl && (
                   <a
                     href={item.sourceUrl}
@@ -283,6 +374,79 @@ export function SemanticSearchView({
           </div>
         </section>
       )}
+
+      {/* Official Paraguayan Legal Library (always accessible without auth) */}
+      <section className="space-y-3 pt-4 border-t border-[#E5E7EB]">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <BookOpen className="w-4 h-4 text-[#162B4D]" />
+            <h2 className="text-sm font-semibold text-[#111827]">
+              Biblioteca jurídica oficial de referencia ({filteredOfficialCorpus.length}/{officialCorpus.length})
+            </h2>
+          </div>
+          <input
+            value={corpusFilter}
+            onChange={(e) => setCorpusFilter(e.target.value)}
+            placeholder="Buscar ley, artículo u órgano..."
+            className="border border-[#D1D5DB] bg-white rounded-md px-3 py-1.5 text-xs"
+          />
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          {(["todas", "vigente", "modificada", "derogada"] as const).map((st) => (
+            <button
+              key={st}
+              type="button"
+              onClick={() => setCorpusStatus(st)}
+              className={`px-3 py-1 text-xs rounded-md border transition-colors cursor-pointer ${
+                corpusStatus === st
+                  ? "bg-[#162B4D] text-white border-[#162B4D]"
+                  : "bg-white text-[#4B5563] border-[#D1D5DB] hover:bg-[#F3F4F6]"
+              }`}
+            >
+              {st === "todas" ? "Todas" : STATUS_META[st].label}
+            </button>
+          ))}
+        </div>
+
+        <div className="bg-white border border-[#E5E7EB] divide-y divide-[#E5E7EB]">
+          {corpusLoading ? (
+            <p className="p-4 text-xs text-[#6B7280]">Cargando catálogo normativo...</p>
+          ) : filteredOfficialCorpus.length === 0 ? (
+            <p className="p-4 text-xs text-[#6B7280]">
+              No se encontraron normas con el filtro seleccionado.
+            </p>
+          ) : (
+            filteredOfficialCorpus.map((item) => (
+              <div key={item.id} className="p-4 space-y-1.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-xs font-medium text-[#9E1B32]">{item.citation}</span>
+                    <StatusBadge status={item.status} />
+                  </div>
+                  <span className="text-[11px] text-[#6B7280]">{item.area} · {item.year}</span>
+                </div>
+                <h3 className="text-sm font-semibold text-[#111827]">{item.title}</h3>
+                <p className="text-xs text-[#4B5563] leading-relaxed">{item.summary}</p>
+                {item.statusNote && (
+                  <p className="text-[11px] text-[#4B5563] italic">{item.statusNote}</p>
+                )}
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                  <span className="text-[11px] text-[#6B7280]">{item.organ}</span>
+                  <a
+                    href={item.sourceUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 text-[11px] font-medium text-[#162B4D] hover:underline"
+                  >
+                    {item.sourceLabel} <ExternalLink className="w-3 h-3" />
+                  </a>
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+      </section>
 
       {/* Custom Corpus Library */}
       <section className="space-y-3 pt-4 border-t border-[#E5E7EB]">

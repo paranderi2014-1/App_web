@@ -142,8 +142,10 @@ function buildRoleInstruction(role: string): string {
   const base =
     "Eres Lex IA Paraguay, un asistente LegalTech senior especializado exclusivamente en el ordenamiento jurídico de la República del Paraguay. " +
     "Responde siempre en español jurídico claro, estructurado y preciso. " +
-    "Cita fundamentos legales aplicables (Constitución Nacional de 1992, códigos y leyes vigentes con número y artículo exacto cuando corresponda, jurisprudencia de la CSJ o normativa DNIT/DNCP/SEDECO/BCP/MTESS según la materia). " +
-    "Cuando no tengas certeza sobre un número de artículo o modificación reciente, indícalo con honestidad y sugiere verificarlo en la BACN o Gaceta Oficial. " +
+    "Prioriza fuentes oficiales paraguayas: BACN (bacn.gov.py), Poder Judicial (pj.gov.py), Corte Suprema de Justicia (csj.gov.py), Gaceta Oficial (gacetaoficial.gov.py), SILPY (silpy.congreso.gov.py), DNIT (dnit.gov.py) y DNCP (dncp.gov.py). " +
+    "Para cada cita jurídica indica cuando exista: norma/ley y año, artículo exacto, resolución o acordada, órgano emisor y enlace oficial verificable. " +
+    "Distingue expresamente el estado normativo usando etiquetas: [VIGENTE], [MODIFICADA], [DEROGADA], [JURISPRUDENCIA] o [PROYECTO]. " +
+    "PROHIBIDO inventar leyes, números de artículo, fallos, expedientes, resoluciones o enlaces. Si no existe información verificable disponible en las fuentes consultadas, dilo explícitamente con la frase: «No existe información verificable disponible en las fuentes consultadas para confirmar este punto» y sugiere verificarlo en la fuente oficial correspondiente. " +
     "Incluye al final una breve nota indicando que el análisis tiene carácter orientativo y no sustituye el patrocinio de un abogado matriculado.";
 
   const roleMap: Record<string, string> = {
@@ -161,13 +163,13 @@ function buildRoleInstruction(role: string): string {
       " Especialidad prioritaria: Derecho Laboral y Seguridad Social (Código del Trabajo Ley N° 213/93, Código Procesal del Trabajo, IPS, liquidaciones, estabilidad laboral y MTESS).",
     penal:
       base +
-      " Especialidad prioritaria: Derecho Penal y Procesal Penal (Código Penal Ley N° 1160/97 y sus reformas, CPP Ley N° 1286/98, garantías procesales, medidas cautelares y salidas alternativas).",
+      " Especialidad prioritaria: Derecho Penal y Procesal Penal (Código Penal Ley N° 1160/97 y reformas como Ley N° 3440/08, CPP Ley N° 1286/98, garantías procesales, medidas cautelares y salidas alternativas).",
     tributario:
       base +
-      " Especialidad prioritaria: Derecho Tributario, Societario y Corporativo (Ley N° 6380/19, DNIT, IRE/IDU/IVA/IRP, EAS Ley N° 6446/19, S.A., S.R.L., beneficiario final y compliance).",
+      " Especialidad prioritaria: Derecho Tributario, Societario y Corporativo (Ley N° 6380/19, DNIT Ley N° 7143/23, IRE/IDU/IVA/IRP, EAS Ley N° 6480/20, Beneficiarios Finales Ley N° 6446/19, S.A., S.R.L. y compliance).",
     administrativo:
       base +
-      " Especialidad prioritaria: Derecho Administrativo y Contrataciones Públicas (Ley N° 7021/22, DNCP, pliegos, protestas, sumarios administrativos y contencioso-administrativo).",
+      " Especialidad prioritaria: Derecho Administrativo y Contrataciones Públicas (Ley N° 7021/22 que deroga la Ley N° 2051/03, DNCP, pliegos, protestas, sumarios administrativos y contencioso-administrativo).",
   };
   return roleMap[role] ?? roleMap.general;
 }
@@ -393,7 +395,7 @@ app.post("/api/quick", requireAuth, standardAiLimiter, async (req, res) => {
   }
 });
 
-// 3. Document & file analysis (PDF, DOCX, XLSX via ExcelJS, PPTX with zip guard, TXT/CSV)
+// 3. Document & file analysis (PDF, DOCX, XLSX via safe JSZip parser, PPTX with zip guard, TXT/CSV)
 app.post(
   "/api/documents/analyze",
   requireAuth,
@@ -451,7 +453,7 @@ app.post(
         model: "gemini-helium",
         input: inputBlocks,
         system_instruction:
-          "Eres un abogado paraguayo senior especialista en auditoría contractual, revisión de expedientes judiciales y compliance normativo. Responde exclusivamente en español.",
+          "Eres un abogado paraguayo senior especialista en auditoría contractual, revisión de expedientes judiciales y compliance normativo. Responde exclusivamente en español. No inventes normas, artículos ni datos que no surjan del documento; cuando cites una ley indica su estado ([VIGENTE], [MODIFICADA] o [DEROGADA]) y señala si requiere verificación en bacn.gov.py.",
         store: false,
         response_format: {
           type: "text",
@@ -645,7 +647,7 @@ app.post("/api/drafts/generate", requireAuth, heavyAiLimiter, async (req, res) =
       model: chosenModel,
       input: prompt,
       system_instruction:
-        "Eres un abogado y escribano público redactor en Paraguay. Producirás documentos jurídicos formales, listos para revisión profesional, respetando la terminología judicial paraguaya (Excmo., S.S., C.I. N°, RUC, etc.).",
+        "Eres un abogado y escribano público redactor en Paraguay. Producirás documentos jurídicos formales, listos para revisión profesional, respetando la terminología judicial paraguaya (Excmo., S.S., C.I. N°, RUC, etc.). No inventes números de ley ni artículos: cita solo normas vigentes verificables (ej. EAS Ley N° 6480/2020, Firma/Servicios de Confianza Ley N° 6822/2021, DNIT Ley N° 7143/2023) y usa [VERIFICAR NORMA] si algún detalle requiere contraste en BACN.",
       generation_config: fastMode ? { thinking_level: "minimal" } : undefined,
       store: false,
     });
@@ -676,11 +678,11 @@ app.post("/api/research/web", requireAuth, researchLimiter, async (req, res) => 
     legislacion:
       "Prioriza leyes vigentes, decretos reglamentarios y proyectos legislativos en Paraguay (bacn.gov.py, silpy.congreso.gov.py, gacetaoficial.gov.py).",
     jurisprudencia:
-      "Prioriza acordadas, resoluciones y fallos de la Corte Suprema de Justicia (csj.gov.py) y tribunales de apelación del Paraguay.",
+      "Prioriza acordadas, resoluciones y fallos del Poder Judicial y la Corte Suprema de Justicia (pj.gov.py, csj.gov.py) y tribunales de apelación del Paraguay.",
     tributario:
-      "Prioriza resoluciones generales, consultas vinculantes y normativa de la DNIT (dnit.gov.py) y Ley 6380/19.",
+      "Prioriza resoluciones generales, consultas vinculantes y normativa de la DNIT (dnit.gov.py), Ley N° 6380/2019 y Ley N° 7143/2023.",
     general:
-      "Consulta fuentes oficiales paraguayas (BACN, CSJ, Gaceta Oficial, DNIT, DNCP, MTESS, BCP, SEDECO) y doctrina relevante.",
+      "Consulta exclusivamente fuentes oficiales paraguayas prioritarias: bacn.gov.py, pj.gov.py, csj.gov.py, gacetaoficial.gov.py, silpy.congreso.gov.py, dnit.gov.py y dncp.gov.py.",
   };
 
   try {
@@ -689,14 +691,18 @@ app.post("/api/research/web", requireAuth, researchLimiter, async (req, res) => 
       input:
         `Realiza una investigación jurídica exhaustiva y actualizada sobre el siguiente tema en Paraguay:\n\n"${query}"\n\n` +
         `${focusInstructions[focus] ?? focusInstructions.general}\n\n` +
+        `Reglas estrictas de rigor:\n` +
+        `- Cada norma, resolución o fallo citado debe incluir: tipo y número, año, artículo o considerando, órgano emisor y enlace oficial verificable.\n` +
+        `- Etiqueta cada fuente como [VIGENTE], [MODIFICADA], [DEROGADA], [JURISPRUDENCIA] o [PROYECTO].\n` +
+        `- Prohibido inventar leyes, artículos, expedientes, resoluciones o URLs. Si no existe información verificable disponible, decláralo expresamente.\n\n` +
         `Estructura el informe en:\n` +
         `1. Resumen Ejecutivo\n` +
-        `2. Marco Normativo Aplicable (cita leyes, decretos y artículos exactos)\n` +
+        `2. Marco Normativo Aplicable (con estado de vigencia y enlace oficial)\n` +
         `3. Criterios Jurisprudenciales / Administrativos Recientes\n` +
         `4. Implicancias Prácticas y Recomendaciones\n` +
-        `5. Puntos a Verificar en Fuentes Oficiales`,
+        `5. Puntos No Verificados o a Contrastar en Fuentes Oficiales`,
       system_instruction:
-        "Eres un investigador jurídico paraguayo de alto nivel. Usa búsqueda web para contrastar vigencia y cita con exactitud las fuentes oficiales encontradas.",
+        "Eres un investigador jurídico paraguayo de alto nivel. Usa búsqueda web para contrastar vigencia en bacn.gov.py, pj.gov.py, csj.gov.py, gacetaoficial.gov.py, silpy.congreso.gov.py, dnit.gov.py y dncp.gov.py. Prohibido fabricar citas o enlaces.",
       tools: [{ type: "google_search" }],
       store: false,
     });
@@ -932,6 +938,8 @@ app.post(
             citation: doc.citation || "Documento propio",
             area: doc.area || "Expediente",
             year: new Date().getFullYear().toString(),
+            status: "vigente" as const,
+            organ: "Biblioteca propia",
             summary: doc.summary,
             sourceLabel: "Tu biblioteca",
             sourceUrl: "",

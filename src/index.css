@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
   --font-serif: "Fraunces", Georgia, serif;
@@ -36,6 +37,111 @@
   .tabular-nums {
     font-variant-numeric: tabular-nums;
   }
+}
+
+/* Institutional Dark Mode */
+.dark {
+  --color-canvas: #0B1120;
+  --color-surface: #111827;
+  --color-ink: #F1F5F9;
+  --color-ink-muted: #CBD5E1;
+  --color-ink-subtle: #94A3B8;
+  --color-line: #1E293B;
+  --color-navy: #3B82F6;
+  --color-navy-hover: #2563EB;
+  --color-navy-soft: #1E293B;
+  --color-crimson: #F43F5E;
+  --color-crimson-soft: #2A1219;
+  color-scheme: dark;
+}
+
+.dark body,
+.dark .bg-\[\#F6F7F9\] {
+  background-color: #0B1120;
+}
+.dark .bg-white {
+  background-color: #111827;
+}
+.dark .bg-\[\#F9FAFB\],
+.dark .bg-\[\#F3F4F6\],
+.dark .bg-\[\#EEF2F7\] {
+  background-color: #1E293B;
+}
+.dark .hover\:bg-\[\#F9FAFB\]:hover,
+.dark .hover\:bg-\[\#F6F7F9\]:hover,
+.dark .hover\:bg-\[\#F3F4F6\]:hover {
+  background-color: #1E293B;
+}
+.dark .border-\[\#E5E7EB\],
+.dark .divide-\[\#E5E7EB\] > :not(:last-child) {
+  border-color: #1E293B;
+}
+.dark .border-\[\#D1D5DB\],
+.dark .border-\[\#CBD5E1\] {
+  border-color: #334155;
+}
+.dark .text-\[\#111827\],
+.dark .text-\[\#1F2937\] {
+  color: #F1F5F9;
+}
+.dark .text-\[\#374151\],
+.dark .text-\[\#4B5563\] {
+  color: #CBD5E1;
+}
+.dark .text-\[\#6B7280\] {
+  color: #94A3B8;
+}
+.dark .text-\[\#162B4D\] {
+  color: #93C5FD;
+}
+.dark .text-\[\#9E1B32\] {
+  color: #FDA4AF;
+}
+.dark .bg-\[\#FDF2F4\] {
+  background-color: #2A1219;
+}
+.dark .border-\[\#F5C2CB\] {
+  border-color: #7F1D2D;
+}
+.dark .bg-\[\#F0FDF4\] {
+  background-color: #0D2618;
+}
+.dark .border-\[\#BBF7D0\] {
+  border-color: #14532D;
+}
+.dark .text-\[\#166534\] {
+  color: #86EFAC;
+}
+.dark .bg-\[\#FFFBEB\] {
+  background-color: #291D0B;
+}
+.dark .border-\[\#FDE68A\] {
+  border-color: #78350F;
+}
+.dark .text-\[\#92400E\] {
+  color: #FCD34D;
+}
+.dark input,
+.dark select,
+.dark textarea {
+  background-color: #0F172A;
+  color: #F1F5F9;
+  border-color: #334155;
+}
+.dark input::placeholder,
+.dark textarea::placeholder {
+  color: #64748B;
+}
+.dark .bg-\[\#162B4D\]:not(.text-white) {
+  background-color: #1E3A5F;
+}
+.dark button.bg-\[\#162B4D\],
+.dark .bg-\[\#162B4D\].text-white {
+  background-color: #1D4ED8;
+  color: #FFFFFF;
+}
+.dark button.bg-\[\#162B4D\]:hover {
+  background-color: #1E40AF;
 }
 
 /* Clean Markdown typography for legal prose */
@@ -128,6 +234,38 @@
   color: #162B4D;
   text-decoration: underline;
   text-underline-offset: 2px;
+}
+
+.dark .legal-prose {
+  color: #E2E8F0;
+}
+.dark .legal-prose h1,
+.dark .legal-prose h3,
+.dark .legal-prose strong {
+  color: #F8FAFC;
+}
+.dark .legal-prose h2 {
+  color: #93C5FD;
+  border-bottom-color: #334155;
+}
+.dark .legal-prose blockquote {
+  border-left-color: #475569;
+  color: #CBD5E1;
+}
+.dark .legal-prose th {
+  background-color: #1E293B;
+  color: #93C5FD;
+  border-bottom-color: #334155;
+}
+.dark .legal-prose td {
+  border-bottom-color: #1E293B;
+}
+.dark .legal-prose code {
+  background-color: #1E293B;
+  color: #E2E8F0;
+}
+.dark .legal-prose a {
+  color: #93C5FD;
 }
 
 @media print {

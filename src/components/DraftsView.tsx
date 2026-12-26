@@ -28,7 +28,7 @@ const DOC_TYPES = [
   { id: "Intimación extrajudicial / Notificación de cobro", label: "Intimación extrajudicial" },
   { id: "Poder Especial para asuntos judiciales", label: "Poder especial" },
   { id: "Dictamen jurídico profesional", label: "Dictamen jurídico" },
-  { id: "Estatuto social de Empresa por Acciones Simplificadas (EAS - Ley 6446/19)", label: "Estatuto EAS (Ley 6446/19)" },
+  { id: "Estatuto social de Empresa por Acciones Simplificadas (EAS - Ley 6480/2020)", label: "Estatuto EAS (Ley 6480/2020)" },
 ];
 
 export function DraftsView({

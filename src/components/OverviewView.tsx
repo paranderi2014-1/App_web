@@ -7,6 +7,8 @@ interface OverviewViewProps {
   chats: ChatThread[];
   docs: SavedDocumentRecord[];
   drafts: SavedDraft[];
+  corpusCount?: number;
+  isAuthenticated?: boolean;
 }
 
 const HERO_IMG = "/src/assets/images/hero_legal_library_1798179570056.jpg";
@@ -18,13 +20,22 @@ const CORE_CODES = [
   { name: "Código Civil Paraguayo", ref: "Ley N° 1183/85", area: "Contratos, reales y sucesiones" },
   { name: "Código Procesal Civil", ref: "Ley N° 1337/88", area: "Plazos, juicios y recursos" },
   { name: "Código del Trabajo", ref: "Ley N° 213/93", area: "Preaviso, despido y estabilidad" },
-  { name: "Código Penal Paraguayo", ref: "Ley N° 1160/97", area: "Hechos punibles y sanciones" },
-  { name: "Sistema Tributario", ref: "Ley N° 6380/19", area: "IRE, IDU, IVA e IRP (DNIT)" },
+  { name: "Código Penal Paraguayo", ref: "Ley N° 1160/97", area: "Hechos punibles y reformas" },
+  { name: "Sistema Tributario y DNIT", ref: "Ley N° 6380/19 · 7143/23", area: "IRE, IDU, IVA, IRP y Aduanas" },
   { name: "Contrataciones Públicas", ref: "Ley N° 7021/22", area: "Licitaciones y protestas (DNCP)" },
-  { name: "Empresas por Acciones Simplificadas", ref: "Ley N° 6446/19", area: "Constitución societaria EAS" },
+  { name: "Empresas por Acciones Simplificadas", ref: "Ley N° 6480/20", area: "Constitución societaria EAS (SUACE)" },
+  { name: "Beneficiarios Finales", ref: "Ley N° 6446/19", area: "Registro de personas y control societario" },
+  { name: "Firma y Servicios de Confianza", ref: "Ley N° 6822/21", area: "Deroga la Ley N° 4017/2010" },
 ];
 
-export function OverviewView({ onNavigate, chats, docs, drafts }: OverviewViewProps) {
+export function OverviewView({
+  onNavigate,
+  chats,
+  docs,
+  drafts,
+  corpusCount,
+  isAuthenticated,
+}: OverviewViewProps) {
   return (
     <div className="mx-auto max-w-6xl space-y-10 pb-12">
       {/* Editorial Hero Split */}
@@ -92,7 +103,9 @@ export function OverviewView({ onNavigate, chats, docs, drafts }: OverviewViewPr
         </div>
         <div className="p-5">
           <p className="text-xs text-[#6B7280]">Normas en índice semántico</p>
-          <p className="mt-1 text-2xl font-semibold text-[#111827] font-mono tabular-nums">20</p>
+          <p className="mt-1 text-2xl font-semibold text-[#111827] font-mono tabular-nums">
+            {typeof corpusCount === "number" ? corpusCount : "—"}
+          </p>
         </div>
       </section>
 
@@ -269,8 +282,9 @@ export function OverviewView({ onNavigate, chats, docs, drafts }: OverviewViewPr
               <Sparkles className="w-5 h-5 text-[#162B4D]" />
               <p className="text-sm font-medium text-[#111827]">Tu historial está vacío</p>
               <p className="text-xs text-[#6B7280] leading-relaxed">
-                Tus consultas, análisis de expedientes y borradores se guardarán localmente en este
-                navegador para retomarlos cuando los necesites.
+                {isAuthenticated
+                  ? "Tus consultas, análisis de expedientes y borradores se sincronizan en Cloud Firestore con tu cuenta de Google."
+                  : "En modo invitado tus borradores se guardan en este navegador. Inicia sesión con Google para sincronizar en Cloud Firestore."}
               </p>
               <button
                 type="button"
