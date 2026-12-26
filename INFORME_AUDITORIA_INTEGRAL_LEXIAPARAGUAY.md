@@ -475,7 +475,7 @@ Existen **10 índices compuestos** (`queryScope: COLLECTION`), todos por `ownerI
 7. **Publicación controlada**: publicar una vez completados los pasos 1–3, verificando dominio autorizado en Firebase Auth y cuotas de Gemini/Firestore.
 
 ---
-*Informe actualizado el 26-12-2026. CI run #46 confirma typecheck, 16 pruebas unitarias, build, smoke test del servidor y 15 pruebas de reglas en emuladores; quedan pendientes autenticación Google/OAuth, Gemini autenticado y E2E.*
+*Informe actualizado el 26-12-2026. CI run #61 confirma typecheck, 23 pruebas unitarias, build, smoke test del servidor y 15 pruebas de reglas en emuladores. Siguen pendientes autenticación Google/OAuth, Gemini autenticado, pruebas E2E y completar la cobertura jurídica.*
 
 
 ---
@@ -495,8 +495,8 @@ Existen **10 índices compuestos** (`queryScope: COLLECTION`), todos por `ownerI
 - Un registro de jurisprudencia CSJ se incorporó como prueba de recuperación. La extracción contiene errores de OCR; queda excluida de citas automáticas hasta cotejo del original.
 
 ### Verificación técnica
-- CI run #59: PASS en TypeScript, 21/21 pruebas unitarias, build de producción, smoke test del servidor y 15/15 pruebas de reglas en emuladores.
-- Run: https://github.com/paranderi2014-1/App_web/actions/runs/52017197881
+- CI run #61: PASS en TypeScript, 23/23 pruebas unitarias, build de producción, smoke test del servidor y 15/15 pruebas de reglas en emuladores.
+- Run: https://github.com/paranderi2014-1/App_web/actions/runs/52017997373
 - Commit funcional: `db7707b6151c33cba7a0371b6987bf62c2cdd6f7`; correcciones posteriores de búsqueda y tipado en `25d371d1ff964fd3016cfaadaecdf82adeac90d0`.
 
 ### Limitaciones jurídicas y próximos pasos
