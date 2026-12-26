@@ -1,30 +1,95 @@
-import { useRef, useState } from "react";
-import { FileText, Search, Send, Trash2, Upload } from "lucide-react";
-import type { CustomSemanticDoc, SavedDocumentRecord } from "../types.ts";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Edit2, ExternalLink, FileText, Search, Send, Trash2, Upload } from "lucide-react";
+import type { CustomSemanticDoc, DocumentQaEntry, SavedDocumentRecord } from "../types.ts";
+import { authenticatedFetch } from "../utils/api.ts";
+import { loadDocumentQa, saveDocumentQaEntry, uploadExpedienteFile } from "../utils/firestoreSync.ts";
 import { formatBytes, formatShortDate } from "../utils/storage.ts";
+import { ConfirmDialog } from "./ConfirmDialog.tsx";
+import { ExportButtons } from "./ExportButtons.tsx";
 import { MarkdownContent } from "./MarkdownContent.tsx";
 
 interface DocumentsViewProps {
   docs: SavedDocumentRecord[];
-  onChangeDocs: (docs: SavedDocumentRecord[]) => void;
+  onChangeDocs: (docs: SavedDocumentRecord[] | ((prev: SavedDocumentRecord[]) => SavedDocumentRecord[])) => void;
   onIndexDocument: (item: CustomSemanticDoc) => void;
+  onPersistDoc?: (doc: SavedDocumentRecord) => void;
+  onDeleteDoc?: (docId: string, storagePath?: string) => void;
+  onRenameDoc?: (docId: string, titulo: string) => void;
+  onLoadMore?: () => void;
+  hasMore?: boolean;
+  uid?: string;
+  orgId?: string;
+  isAuthenticated: boolean;
+  onRequireSignIn?: () => void;
 }
 
-export function DocumentsView({ docs, onChangeDocs, onIndexDocument }: DocumentsViewProps) {
+export function DocumentsView({
+  docs,
+  onChangeDocs,
+  onIndexDocument,
+  onPersistDoc,
+  onDeleteDoc,
+  onRenameDoc,
+  onLoadMore,
+  hasMore,
+  uid,
+  orgId,
+  isAuthenticated,
+  onRequireSignIn,
+}: DocumentsViewProps) {
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
-  const [prompt, setPrompt] = useState<string>("");
-  const [analyzing, setAnalyzing] = useState<boolean>(false);
-  const [error, setError] = useState<string>("");
+  const [prompt, setPrompt] = useState("");
+  const [analyzing, setAnalyzing] = useState(false);
+  const [error, setError] = useState("");
   const [activeDocId, setActiveDocId] = useState<string>(docs[0]?.id ?? "");
-  const [question, setQuestion] = useState<string>("");
-  const [qaHistory, setQaHistory] = useState<Array<{ q: string; a: string }>>([]);
-  const [asking, setAsking] = useState<boolean>(false);
-  const [indexedNotice, setIndexedNotice] = useState<string>("");
+  const [question, setQuestion] = useState("");
+  const [qaHistory, setQaHistory] = useState<DocumentQaEntry[]>([]);
+  const [asking, setAsking] = useState(false);
+  const [indexedNotice, setIndexedNotice] = useState("");
+  const [searchText, setSearchText] = useState("");
+  const [deleteTarget, setDeleteTarget] = useState<SavedDocumentRecord | null>(null);
+  const [renamingId, setRenamingId] = useState("");
+  const [renameValue, setRenameValue] = useState("");
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const filteredDocs = useMemo(() => {
+    const q = searchText.trim().toLowerCase();
+    if (!q) return docs;
+    return docs.filter(
+      (d) =>
+        d.fileName.toLowerCase().includes(q) ||
+        d.analysis.titulo.toLowerCase().includes(q) ||
+        d.analysis.tipoDocumento.toLowerCase().includes(q)
+    );
+  }, [docs, searchText]);
 
   const activeDoc = docs.find((d) => d.id === activeDocId) ?? null;
 
+  // Load persisted QA subcollection when selecting a document
+  useEffect(() => {
+    if (!activeDocId || !uid) {
+      setQaHistory(activeDoc?.qaHistory ?? []);
+      return;
+    }
+    let cancelled = false;
+    void loadDocumentQa(uid, activeDocId)
+      .then((items) => {
+        if (!cancelled) setQaHistory(items);
+      })
+      .catch(() => {
+        if (!cancelled) setQaHistory([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeDocId, uid]);
+
   const handleAnalyze = async () => {
+    if (!isAuthenticated) {
+      setError("Inicia sesión con Google para analizar expedientes.");
+      onRequireSignIn?.();
+      return;
+    }
     if (!selectedFile) {
       setError("Selecciona primero un archivo PDF, DOCX, XLSX, PPTX o TXT.");
       return;
@@ -39,7 +104,7 @@ export function DocumentsView({ docs, onChangeDocs, onIndexDocument }: Documents
       formData.append("file", selectedFile);
       if (prompt.trim()) formData.append("prompt", prompt.trim());
 
-      const res = await fetch("/api/documents/analyze", {
+      const res = await authenticatedFetch("/api/documents/analyze", {
         method: "POST",
         body: formData,
       });
@@ -48,18 +113,39 @@ export function DocumentsView({ docs, onChangeDocs, onIndexDocument }: Documents
         throw new Error(data.error || `Error (${res.status}) al analizar el documento.`);
       }
 
+      const newId = `doc-${Date.now()}`;
+      let storagePath: string | undefined;
+      let downloadURL: string | undefined;
+
+      // Upload original binary file to Firebase Storage (non-blocking fallback if Storage not yet enabled)
+      if (uid) {
+        try {
+          const uploaded = await uploadExpedienteFile(uid, newId, selectedFile);
+          storagePath = uploaded.storagePath;
+          downloadURL = uploaded.downloadURL;
+        } catch {
+          setIndexedNotice(
+            "Análisis guardado en Firestore. Habilita Firebase Storage para respaldar el archivo binario original."
+          );
+          setTimeout(() => setIndexedNotice(""), 5000);
+        }
+      }
+
       const newRecord: SavedDocumentRecord = {
-        id: `doc-${Date.now()}`,
+        id: newId,
         fileName: data.fileName,
         mimeType: data.mimeType,
         sizeBytes: data.sizeBytes,
         analyzedAt: new Date().toISOString(),
         analysis: data.analysis,
         extractedTextPreview: data.extractedTextPreview,
+        storagePath,
+        downloadURL,
+        orgId,
       };
 
-      const nextDocs = [newRecord, ...docs];
-      onChangeDocs(nextDocs);
+      onChangeDocs((prev) => [newRecord, ...prev]);
+      onPersistDoc?.(newRecord);
       setActiveDocId(newRecord.id);
       setPrompt("");
     } catch (err: any) {
@@ -72,6 +158,11 @@ export function DocumentsView({ docs, onChangeDocs, onIndexDocument }: Documents
   const handleAsk = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!question.trim() || !activeDoc || asking) return;
+    if (!isAuthenticated) {
+      setError("Inicia sesión con Google para hacer preguntas sobre el documento.");
+      onRequireSignIn?.();
+      return;
+    }
     setAsking(true);
     setError("");
 
@@ -88,7 +179,7 @@ export function DocumentsView({ docs, onChangeDocs, onIndexDocument }: Documents
         formData.append("contextText", fallbackContext);
       }
 
-      const res = await fetch("/api/documents/ask", {
+      const res = await authenticatedFetch("/api/documents/ask", {
         method: "POST",
         body: formData,
       });
@@ -97,8 +188,18 @@ export function DocumentsView({ docs, onChangeDocs, onIndexDocument }: Documents
         throw new Error(data.error || "No se pudo responder la pregunta.");
       }
 
-      setQaHistory((prev) => [...prev, { q: question.trim(), a: data.answer }]);
+      const entry: DocumentQaEntry = {
+        id: `qa-${Date.now()}`,
+        q: question.trim(),
+        a: data.answer,
+        createdAt: new Date().toISOString(),
+      };
+      setQaHistory((prev) => [...prev, entry]);
       setQuestion("");
+
+      if (uid) {
+        void saveDocumentQaEntry(uid, activeDoc.id, entry, orgId).catch(() => undefined);
+      }
     } catch (err: any) {
       setError(err?.message || "Error al consultar el documento.");
     } finally {
@@ -118,13 +219,28 @@ export function DocumentsView({ docs, onChangeDocs, onIndexDocument }: Documents
     setTimeout(() => setIndexedNotice(""), 3000);
   };
 
-  const deleteDoc = (id: string) => {
-    const next = docs.filter((d) => d.id !== id);
-    onChangeDocs(next);
+  const confirmDelete = () => {
+    if (!deleteTarget) return;
+    const id = deleteTarget.id;
+    onChangeDocs((prev) => prev.filter((d) => d.id !== id));
+    onDeleteDoc?.(id, deleteTarget.storagePath);
     if (activeDocId === id) {
-      setActiveDocId(next[0]?.id ?? "");
+      const next = docs.find((d) => d.id !== id);
+      setActiveDocId(next?.id ?? "");
       setQaHistory([]);
     }
+    setDeleteTarget(null);
+  };
+
+  const submitRename = (id: string) => {
+    const clean = renameValue.trim();
+    if (clean) {
+      onChangeDocs((prev) =>
+        prev.map((d) => (d.id === id ? { ...d, analysis: { ...d.analysis, titulo: clean } } : d))
+      );
+      onRenameDoc?.(id, clean);
+    }
+    setRenamingId("");
   };
 
   const getRiskStyle = (level: string) => {
@@ -132,6 +248,28 @@ export function DocumentsView({ docs, onChangeDocs, onIndexDocument }: Documents
     if (l.includes("alto")) return "text-[#9E1B32] font-semibold";
     if (l.includes("medio")) return "text-[#B45309] font-semibold";
     return "text-[#166534] font-semibold";
+  };
+
+  const buildReportExport = (doc: SavedDocumentRecord) => {
+    const a = doc.analysis;
+    return [
+      `Archivo: ${doc.fileName} (${formatBytes(doc.sizeBytes)})`,
+      `Tipo: ${a.tipoDocumento}`,
+      "",
+      `RESUMEN EJECUTIVO\n${a.resumenEjecutivo}`,
+      a.partes.length ? `\nPARTES\n${a.partes.map((x) => `- ${x}`).join("\n")}` : "",
+      a.normasAplicables.length
+        ? `\nNORMAS APLICABLES\n${a.normasAplicables.map((x) => `- ${x}`).join("\n")}`
+        : "",
+      a.riesgosDetectados.length
+        ? `\nRIESGOS DETECTADOS\n${a.riesgosDetectados.map((r) => `- [${r.nivel}] ${r.clausula}: ${r.detalle}`).join("\n")}`
+        : "",
+      a.recomendaciones.length
+        ? `\nRECOMENDACIONES\n${a.recomendaciones.map((x) => `- ${x}`).join("\n")}`
+        : "",
+    ]
+      .filter(Boolean)
+      .join("\n");
   };
 
   return (
@@ -149,26 +287,8 @@ export function DocumentsView({ docs, onChangeDocs, onIndexDocument }: Documents
       <section className="bg-white border border-[#E5E7EB] p-6 space-y-4">
         <div
           onClick={() => fileInputRef.current?.click()}
-          className="border border-dashed border-[#9CA3AF] hover:border-[#162B4D] bg-[#FAFBFC] hover:bg-[#F3F4F6] transition-colors p-6 flex flex-col sm:flex-row items-center justify-between gap-4 cursor-pointer"
+          className="border border-dashed border-[#9CA3AF] hover:border-[#162B4D] bg-[#F9FAFB] p-6 text-center cursor-pointer transition-colors"
         >
-          <div className="flex items-center gap-4">
-            <div className="w-10 h-10 bg-[#EEF2F7] text-[#162B4D] flex items-center justify-center rounded-md shrink-0">
-              <Upload className="w-5 h-5" />
-            </div>
-            <div>
-              <p className="text-sm font-medium text-[#111827]">
-                {selectedFile ? selectedFile.name : "Seleccionar archivo jurídico"}
-              </p>
-              <p className="text-xs text-[#6B7280]">
-                {selectedFile
-                  ? `${formatBytes(selectedFile.size)} · listo para analizar`
-                  : "Formatos admitidos: .pdf, .docx, .xlsx, .pptx, .txt, .csv (máx. 20 MB)"}
-              </p>
-            </div>
-          </div>
-          <span className="px-3.5 py-2 text-xs font-medium text-[#162B4D] border border-[#D1D5DB] bg-white rounded-md whitespace-nowrap shrink-0">
-            Examinar equipo
-          </span>
           <input
             ref={fileInputRef}
             type="file"
@@ -180,6 +300,15 @@ export function DocumentsView({ docs, onChangeDocs, onIndexDocument }: Documents
               setError("");
             }}
           />
+          <Upload className="w-6 h-6 mx-auto text-[#162B4D]" />
+          <p className="mt-2 text-sm font-medium text-[#111827]">
+            {selectedFile ? selectedFile.name : "Haz clic para seleccionar un expediente o contrato"}
+          </p>
+          <p className="mt-1 text-xs text-[#6B7280]">
+            {selectedFile
+              ? `${formatBytes(selectedFile.size)} · Validación estricta de formato y firma binaria`
+              : "Compatible con PDF, DOCX, XLSX, PPTX, TXT y CSV (máx. 20 MB)"}
+          </p>
         </div>
 
         <div className="flex flex-col sm:flex-row gap-3">
@@ -187,125 +316,188 @@ export function DocumentsView({ docs, onChangeDocs, onIndexDocument }: Documents
             type="text"
             value={prompt}
             onChange={(e) => setPrompt(e.target.value)}
-            placeholder="Enfoque opcional (ej. 'Revisa cláusulas de rescisión y penalidades')..."
-            className="flex-1 border border-[#D1D5DB] bg-white rounded-md px-3.5 py-2 text-sm text-[#111827] placeholder:text-[#9CA3AF] focus:outline-none focus:ring-2 focus:ring-[#162B4D]/20"
+            placeholder="Enfoque opcional (ej. revisar cláusulas de rescisión, multas y fuero judicial)"
+            className="flex-1 border border-[#D1D5DB] rounded-md px-3.5 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#162B4D]/20"
           />
           <button
             type="button"
+            disabled={analyzing || !selectedFile}
             onClick={() => void handleAnalyze()}
-            disabled={!selectedFile || analyzing}
             className="px-5 py-2 text-sm font-medium text-white bg-[#162B4D] hover:bg-[#0F1F3A] disabled:opacity-50 rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
-            {analyzing ? "Analizando documento..." : "Analizar con Gemini"}
+            {analyzing ? "Analizando..." : "Analizar documento"}
           </button>
         </div>
 
         {error && (
-          <p className="text-xs text-[#9E1B32] bg-[#FDF2F4] border border-[#F5C2CB] px-4 py-2.5 rounded-md">
+          <p className="text-xs text-[#9E1B32] bg-[#FDF2F4] border border-[#F5C2CB] px-3 py-2 rounded-md">
             {error}
+          </p>
+        )}
+        {indexedNotice && (
+          <p className="text-xs text-[#166534] bg-[#F0FDF4] border border-[#BBF7D0] px-3 py-2 rounded-md">
+            {indexedNotice}
           </p>
         )}
       </section>
 
-      {/* Main Split: History + Report */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        {/* Saved Documents List */}
-        <aside className="lg:col-span-4 bg-white border border-[#E5E7EB] divide-y divide-[#E5E7EB] self-start">
-          <div className="px-4 py-3 bg-[#FAFBFC]">
-            <h2 className="text-sm font-semibold text-[#111827]">
-              Expedientes analizados ({docs.length})
-            </h2>
+      {/* Split View */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        <aside className="lg:col-span-4 space-y-3">
+          <h2 className="text-sm font-semibold text-[#111827]">
+            Expedientes analizados ({docs.length})
+          </h2>
+          <div className="relative">
+            <Search className="w-3.5 h-3.5 text-[#9CA3AF] absolute left-2.5 top-2.5" />
+            <input
+              value={searchText}
+              onChange={(e) => setSearchText(e.target.value)}
+              placeholder="Buscar expediente..."
+              className="w-full pl-8 pr-3 py-1.5 text-xs border border-[#D1D5DB] bg-white rounded-md"
+            />
           </div>
-          {docs.length === 0 ? (
-            <p className="p-5 text-xs text-[#6B7280] leading-relaxed">
-              Aún no hay archivos analizados. Sube tu primer contrato o expediente arriba para
-              obtener un informe estructurado.
-            </p>
-          ) : (
-            docs.map((d) => (
-              <div
-                key={d.id}
-                onClick={() => {
-                  setActiveDocId(d.id);
-                  setQaHistory([]);
-                }}
-                className={`group px-4 py-3.5 flex items-start justify-between gap-2 cursor-pointer transition-colors ${
-                  d.id === activeDocId ? "bg-[#EEF2F7]" : "hover:bg-[#F9FAFB]"
-                }`}
-              >
-                <div className="min-w-0">
-                  <p className="text-sm font-medium text-[#111827] truncate">{d.analysis.titulo}</p>
-                  <p className="mt-0.5 text-xs text-[#6B7280] truncate">
-                    {d.fileName} · {formatShortDate(d.analyzedAt)}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    deleteDoc(d.id);
+          <div className="bg-white border border-[#E5E7EB] divide-y divide-[#E5E7EB] max-h-[520px] overflow-y-auto">
+            {filteredDocs.length === 0 ? (
+              <p className="p-4 text-xs text-[#6B7280]">
+                {docs.length === 0 ? "Aún no has analizado documentos." : "Sin resultados."}
+              </p>
+            ) : (
+              filteredDocs.map((d) => (
+                <div
+                  key={d.id}
+                  onClick={() => {
+                    setActiveDocId(d.id);
+                    setError("");
                   }}
-                  title="Eliminar análisis"
-                  className="p-1 text-[#6B7280] hover:text-[#9E1B32] shrink-0 cursor-pointer"
+                  className={`group px-4 py-3 flex items-start justify-between gap-2 cursor-pointer transition-colors ${
+                    d.id === activeDocId ? "bg-[#EEF2F7]" : "hover:bg-[#F9FAFB]"
+                  }`}
                 >
-                  <Trash2 className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            ))
+                  <div className="min-w-0 flex-1">
+                    {renamingId === d.id ? (
+                      <input
+                        autoFocus
+                        value={renameValue}
+                        onClick={(e) => e.stopPropagation()}
+                        onChange={(e) => setRenameValue(e.target.value)}
+                        onBlur={() => submitRename(d.id)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") submitRename(d.id);
+                          if (e.key === "Escape") setRenamingId("");
+                        }}
+                        className="w-full text-xs border border-[#162B4D] rounded px-1.5 py-0.5 bg-white"
+                      />
+                    ) : (
+                      <p className="text-xs font-medium text-[#111827] truncate">
+                        {d.analysis.titulo || d.fileName}
+                      </p>
+                    )}
+                    <p className="text-[11px] text-[#6B7280] mt-0.5 truncate">
+                      {d.analysis.tipoDocumento} · {formatShortDate(d.analyzedAt)}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100">
+                    <button
+                      type="button"
+                      aria-label="Renombrar expediente"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setRenamingId(d.id);
+                        setRenameValue(d.analysis.titulo || d.fileName);
+                      }}
+                      className="p-1 text-[#6B7280] hover:text-[#162B4D] cursor-pointer"
+                    >
+                      <Edit2 className="w-3 h-3" />
+                    </button>
+                    <button
+                      type="button"
+                      aria-label="Eliminar expediente"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setDeleteTarget(d);
+                      }}
+                      className="p-1 text-[#6B7280] hover:text-[#9E1B32] cursor-pointer"
+                    >
+                      <Trash2 className="w-3 h-3" />
+                    </button>
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+          {hasMore && onLoadMore && (
+            <button
+              type="button"
+              onClick={onLoadMore}
+              className="w-full py-1.5 text-xs font-medium text-[#162B4D] border border-[#D1D5DB] bg-white hover:bg-[#F3F4F6] rounded-md cursor-pointer"
+            >
+              Cargar más expedientes
+            </button>
           )}
         </aside>
 
-        {/* Active Analysis Report */}
-        <section className="lg:col-span-8 space-y-5">
+        <section className="lg:col-span-8 bg-white border border-[#E5E7EB] p-6 space-y-6">
           {!activeDoc ? (
-            <div className="bg-white border border-[#E5E7EB] p-10 text-center space-y-2">
-              <FileText className="w-7 h-7 text-[#9CA3AF] mx-auto" />
-              <p className="text-sm font-medium text-[#111827]">Selecciona o sube un documento</p>
-              <p className="text-xs text-[#6B7280]">
-                Aquí verás el resumen ejecutivo, partes, plazos, riesgos y preguntas directas sobre
-                el contenido.
+            <div className="py-12 text-center space-y-2">
+              <FileText className="w-7 h-7 mx-auto text-[#9CA3AF]" />
+              <p className="text-sm text-[#6B7280]">
+                Selecciona un expediente analizado o sube uno nuevo para ver el informe completo.
               </p>
             </div>
           ) : (
-            <div className="bg-white border border-[#E5E7EB] p-6 space-y-6">
+            <>
               <div className="flex flex-wrap items-start justify-between gap-4 border-b border-[#E5E7EB] pb-4">
-                <div>
-                  <p className="text-xs text-[#6B7280]">
-                    {activeDoc.analysis.tipoDocumento} · {activeDoc.fileName} ·{" "}
-                    {formatBytes(activeDoc.sizeBytes)}
+                <div className="space-y-1">
+                  <p className="text-xs font-medium text-[#9E1B32]">
+                    {activeDoc.analysis.tipoDocumento}
                   </p>
-                  <h2 className="mt-1 text-xl font-semibold text-[#111827]">
+                  <h2 className="text-xl font-semibold text-[#111827]">
                     {activeDoc.analysis.titulo}
                   </h2>
+                  <p className="text-xs text-[#6B7280]">
+                    {activeDoc.fileName} · {formatBytes(activeDoc.sizeBytes)}
+                    {activeDoc.downloadURL && (
+                      <a
+                        href={activeDoc.downloadURL}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="ml-2 inline-flex items-center gap-1 text-[#162B4D] underline"
+                      >
+                        Archivo original <ExternalLink className="w-3 h-3" />
+                      </a>
+                    )}
+                  </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => handleSendToSemantic(activeDoc)}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[#162B4D] border border-[#D1D5DB] hover:bg-[#F3F4F6] rounded-md whitespace-nowrap shrink-0 cursor-pointer"
-                >
-                  <Search className="w-3.5 h-3.5" />
-                  Indexar en búsqueda
-                </button>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <ExportButtons
+                    title={activeDoc.analysis.titulo}
+                    subtitle={activeDoc.fileName}
+                    content={buildReportExport(activeDoc)}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => handleSendToSemantic(activeDoc)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[#162B4D] border border-[#D1D5DB] hover:bg-[#F3F4F6] rounded-md whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    <Search className="w-3.5 h-3.5" />
+                    Indexar
+                  </button>
+                </div>
               </div>
 
-              {indexedNotice && (
-                <p className="text-xs text-[#166534] bg-[#F0FDF4] border border-[#BBF7D0] px-3 py-2 rounded-md">
-                  {indexedNotice}
-                </p>
-              )}
-
               <div className="space-y-2">
-                <h3 className="text-sm font-semibold text-[#162B4D]">Resumen ejecutivo</h3>
-                <p className="text-sm text-[#1F2937] leading-relaxed whitespace-pre-wrap">
+                <h3 className="text-sm font-semibold text-[#111827]">Resumen ejecutivo</h3>
+                <p className="text-sm text-[#374151] leading-relaxed whitespace-pre-line">
                   {activeDoc.analysis.resumenEjecutivo}
                 </p>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-6 pt-2 border-t border-[#E5E7EB]">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-6 border-t border-[#E5E7EB] pt-5">
                 <div className="space-y-2">
-                  <h3 className="text-sm font-semibold text-[#162B4D]">Partes intervinientes</h3>
+                  <h3 className="text-sm font-semibold text-[#111827]">Partes / Organismos</h3>
                   {activeDoc.analysis.partes.length === 0 ? (
-                    <p className="text-xs text-[#6B7280]">Sin partes identificadas.</p>
+                    <p className="text-xs text-[#6B7280]">No especificadas.</p>
                   ) : (
                     <ul className="space-y-1 text-sm text-[#374151] list-disc list-inside">
                       {activeDoc.analysis.partes.map((p, i) => (
@@ -316,11 +508,11 @@ export function DocumentsView({ docs, onChangeDocs, onIndexDocument }: Documents
                 </div>
 
                 <div className="space-y-2">
-                  <h3 className="text-sm font-semibold text-[#162B4D]">Montos y plazos</h3>
+                  <h3 className="text-sm font-semibold text-[#111827]">Montos y plazos</h3>
                   {activeDoc.analysis.montosYPlazos.length === 0 ? (
-                    <p className="text-xs text-[#6B7280]">Sin montos ni plazos explícitos.</p>
+                    <p className="text-xs text-[#6B7280]">No especificados.</p>
                   ) : (
-                    <ul className="space-y-1 text-sm text-[#374151] list-disc list-inside tabular-nums">
+                    <ul className="space-y-1 text-sm text-[#374151] list-disc list-inside">
                       {activeDoc.analysis.montosYPlazos.map((m, i) => (
                         <li key={i}>{m}</li>
                       ))}
@@ -330,40 +522,28 @@ export function DocumentsView({ docs, onChangeDocs, onIndexDocument }: Documents
               </div>
 
               {activeDoc.analysis.fechasClave.length > 0 && (
-                <div className="space-y-2 pt-2 border-t border-[#E5E7EB]">
-                  <h3 className="text-sm font-semibold text-[#162B4D]">Fechas clave</h3>
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-sm">
-                      <thead>
-                        <tr className="border-b border-[#E5E7EB] text-left text-xs text-[#6B7280]">
-                          <th className="py-2 pr-4 font-medium">Fecha</th>
-                          <th className="py-2 font-medium">Descripción</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-[#E5E7EB]">
-                        {activeDoc.analysis.fechasClave.map((fc, i) => (
-                          <tr key={i}>
-                            <td className="py-2 pr-4 font-mono text-xs tabular-nums whitespace-nowrap text-[#111827]">
-                              {fc.fecha}
-                            </td>
-                            <td className="py-2 text-[#374151]">{fc.descripcion}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
+                <div className="border-t border-[#E5E7EB] pt-5 space-y-2">
+                  <h3 className="text-sm font-semibold text-[#111827]">Fechas clave</h3>
+                  <div className="divide-y divide-[#E5E7EB] border border-[#E5E7EB]">
+                    {activeDoc.analysis.fechasClave.map((f, i) => (
+                      <div key={i} className="px-4 py-2.5 flex justify-between gap-4 text-sm">
+                        <span className="font-mono text-xs text-[#162B4D] shrink-0">{f.fecha}</span>
+                        <span className="text-[#374151] text-right">{f.descripcion}</span>
+                      </div>
+                    ))}
                   </div>
                 </div>
               )}
 
               {activeDoc.analysis.riesgosDetectados.length > 0 && (
-                <div className="space-y-2 pt-2 border-t border-[#E5E7EB]">
-                  <h3 className="text-sm font-semibold text-[#162B4D]">Riesgos detectados</h3>
+                <div className="border-t border-[#E5E7EB] pt-5 space-y-2">
+                  <h3 className="text-sm font-semibold text-[#111827]">Riesgos detectados</h3>
                   <div className="divide-y divide-[#E5E7EB] border border-[#E5E7EB]">
                     {activeDoc.analysis.riesgosDetectados.map((r, i) => (
-                      <div key={i} className="p-3.5 space-y-1">
-                        <div className="flex items-center justify-between gap-2 text-xs">
-                          <span className="font-semibold text-[#111827]">{r.clausula}</span>
-                          <span className={getRiskStyle(r.nivel)}>Riesgo {r.nivel}</span>
+                      <div key={i} className="px-4 py-3 space-y-1 text-sm">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-medium text-[#111827]">{r.clausula}</span>
+                          <span className={`text-xs ${getRiskStyle(r.nivel)}`}>{r.nivel}</span>
                         </div>
                         <p className="text-xs text-[#4B5563] leading-relaxed">{r.detalle}</p>
                       </div>
@@ -372,18 +552,21 @@ export function DocumentsView({ docs, onChangeDocs, onIndexDocument }: Documents
                 </div>
               )}
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-6 pt-2 border-t border-[#E5E7EB]">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-6 border-t border-[#E5E7EB] pt-5">
                 <div className="space-y-2">
-                  <h3 className="text-sm font-semibold text-[#162B4D]">Normas aplicables</h3>
-                  <ul className="space-y-1 text-xs text-[#374151] list-disc list-inside leading-relaxed">
+                  <h3 className="text-sm font-semibold text-[#111827]">
+                    Normas paraguayas aplicables
+                  </h3>
+                  <ul className="space-y-1 text-sm text-[#374151] list-disc list-inside">
                     {activeDoc.analysis.normasAplicables.map((n, i) => (
                       <li key={i}>{n}</li>
                     ))}
                   </ul>
                 </div>
+
                 <div className="space-y-2">
-                  <h3 className="text-sm font-semibold text-[#162B4D]">Recomendaciones</h3>
-                  <ul className="space-y-1 text-xs text-[#374151] list-disc list-inside leading-relaxed">
+                  <h3 className="text-sm font-semibold text-[#111827]">Recomendaciones</h3>
+                  <ul className="space-y-1 text-sm text-[#374151] list-disc list-inside">
                     {activeDoc.analysis.recomendaciones.map((rec, i) => (
                       <li key={i}>{rec}</li>
                     ))}
@@ -391,24 +574,28 @@ export function DocumentsView({ docs, onChangeDocs, onIndexDocument }: Documents
                 </div>
               </div>
 
-              {/* Grounded Q&A over active document */}
-              <div className="pt-4 border-t border-[#E5E7EB] space-y-3">
-                <h3 className="text-sm font-semibold text-[#162B4D]">
-                  Preguntas fundamentadas sobre este documento
+              {/* Grounded follow-up Q&A (now persisted to Firestore subcollection!) */}
+              <div className="border-t border-[#E5E7EB] pt-5 space-y-4">
+                <h3 className="text-sm font-semibold text-[#111827]">
+                  Preguntas sobre este documento ({qaHistory.length})
                 </h3>
-                {qaHistory.map((item, idx) => (
-                  <div key={idx} className="bg-[#F9FAFB] border border-[#E5E7EB] p-4 space-y-2">
-                    <p className="text-xs font-semibold text-[#111827]">{item.q}</p>
-                    <MarkdownContent content={item.a} />
+                {qaHistory.length > 0 && (
+                  <div className="space-y-3">
+                    {qaHistory.map((item) => (
+                      <div key={item.id} className="bg-[#F9FAFB] border border-[#E5E7EB] p-4 space-y-2">
+                        <p className="text-xs font-semibold text-[#162B4D]">{item.q}</p>
+                        <MarkdownContent content={item.a} />
+                      </div>
+                    ))}
                   </div>
-                ))}
+                )}
                 <form onSubmit={(e) => void handleAsk(e)} className="flex gap-2">
                   <input
                     type="text"
                     value={question}
                     onChange={(e) => setQuestion(e.target.value)}
-                    placeholder="Pregunta por una cláusula, plazo o condición específica..."
-                    className="flex-1 border border-[#D1D5DB] bg-white rounded-md px-3 py-2 text-sm text-[#111827] focus:outline-none focus:ring-2 focus:ring-[#162B4D]/20"
+                    placeholder="Ej. ¿Cuál es el plazo de preaviso para rescindir este contrato?"
+                    className="flex-1 border border-[#D1D5DB] rounded-md px-3.5 py-2 text-sm"
                   />
                   <button
                     type="submit"
@@ -420,10 +607,18 @@ export function DocumentsView({ docs, onChangeDocs, onIndexDocument }: Documents
                   </button>
                 </form>
               </div>
-            </div>
+            </>
           )}
         </section>
       </div>
+
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        title="¿Eliminar este expediente?"
+        description={`Se eliminará «${deleteTarget?.analysis.titulo ?? ""}», su historial de preguntas y el archivo asociado en Storage.`}
+        onConfirm={confirmDelete}
+        onCancel={() => setDeleteTarget(null)}
+      />
     </div>
   );
 }

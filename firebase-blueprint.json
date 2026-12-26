@@ -1,0 +1,263 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "displayName": { "type": "string", "minLength": 0, "maxLength": 120 },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "photoURL": { "type": "string", "maxLength": 500 },
+        "defaultOrgId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "email", "createdAt", "updatedAt"]
+    },
+    "ChatThread": {
+      "title": "ChatThread",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "orgId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "role": { "type": "string", "enum": ["general", "constitucional", "civil", "laboral", "penal", "tributario", "administrativo"] },
+        "messageCount": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "orgId", "title", "role", "messageCount", "createdAt", "updatedAt"]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "orgId": { "type": "string", "maxLength": 128 },
+        "role": { "type": "string", "enum": ["user", "assistant"] },
+        "content": { "type": "string", "minLength": 1, "maxLength": 40000 },
+        "model": { "type": "string", "maxLength": 80 },
+        "thought": { "type": "string", "maxLength": 20000 },
+        "sourcesText": { "type": "string", "maxLength": 8000 },
+        "orderIndex": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "role", "content", "orderIndex", "createdAt"]
+    },
+    "LegalDocument": {
+      "title": "LegalDocument",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "orgId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "fileName": { "type": "string", "minLength": 1, "maxLength": 255 },
+        "mimeType": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "sizeBytes": { "type": "number" },
+        "titulo": { "type": "string", "minLength": 1, "maxLength": 255 },
+        "tipoDocumento": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "resumenEjecutivo": { "type": "string", "minLength": 1, "maxLength": 12000 },
+        "partes": { "type": "array" },
+        "montosYPlazos": { "type": "array" },
+        "normasAplicables": { "type": "array" },
+        "recomendaciones": { "type": "array" },
+        "fechasClave": { "type": "array" },
+        "riesgosDetectados": { "type": "array" },
+        "extractedTextPreview": { "type": "string", "maxLength": 12000 },
+        "storagePath": { "type": "string", "maxLength": 400 },
+        "downloadURL": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId", "orgId", "fileName", "mimeType", "sizeBytes", "titulo", "tipoDocumento",
+        "resumenEjecutivo", "partes", "montosYPlazos", "normasAplicables", "recomendaciones",
+        "fechasClave", "riesgosDetectados", "createdAt", "updatedAt"
+      ]
+    },
+    "DocumentQa": {
+      "title": "DocumentQa",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string" },
+        "orgId": { "type": "string" },
+        "q": { "type": "string", "maxLength": 2000 },
+        "a": { "type": "string", "maxLength": 20000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "q", "a", "createdAt"]
+    },
+    "LegalDraft": {
+      "title": "LegalDraft",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string" },
+        "orgId": { "type": "string" },
+        "title": { "type": "string", "maxLength": 200 },
+        "docType": { "type": "string", "maxLength": 200 },
+        "city": { "type": "string", "maxLength": 120 },
+        "content": { "type": "string", "maxLength": 50000 },
+        "model": { "type": "string", "maxLength": 80 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "orgId", "title", "docType", "city", "content", "createdAt", "updatedAt"]
+    },
+    "CustomCorpusItem": {
+      "title": "CustomCorpusItem",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string" },
+        "orgId": { "type": "string" },
+        "title": { "type": "string", "maxLength": 200 },
+        "citation": { "type": "string", "maxLength": 200 },
+        "area": { "type": "string", "maxLength": 120 },
+        "summary": { "type": "string", "maxLength": 10000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "orgId", "title", "citation", "area", "summary", "createdAt", "updatedAt"]
+    },
+    "ResearchItem": {
+      "title": "ResearchItem",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string" },
+        "orgId": { "type": "string" },
+        "mode": { "type": "string", "enum": ["web", "deep"] },
+        "title": { "type": "string", "maxLength": 200 },
+        "query": { "type": "string", "maxLength": 4000 },
+        "focus": { "type": "string", "maxLength": 40 },
+        "status": { "type": "string", "maxLength": 40 },
+        "report": { "type": "string", "maxLength": 50000 },
+        "sourcesText": { "type": "string", "maxLength": 8000 },
+        "thoughts": { "type": "array" },
+        "interactionId": { "type": "string", "maxLength": 160 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "orgId", "mode", "title", "query", "focus", "status", "report", "sourcesText", "createdAt", "updatedAt"]
+    },
+    "VisualItem": {
+      "title": "VisualItem",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string" },
+        "orgId": { "type": "string" },
+        "prompt": { "type": "string", "maxLength": 4000 },
+        "imageSize": { "type": "string", "maxLength": 10 },
+        "aspectRatio": { "type": "string", "maxLength": 10 },
+        "model": { "type": "string", "maxLength": 80 },
+        "storagePath": { "type": "string", "maxLength": 400 },
+        "downloadURL": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "orgId", "prompt", "imageSize", "aspectRatio", "model", "storagePath", "downloadURL", "createdAt"]
+    },
+    "VoiceSession": {
+      "title": "VoiceSession",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string" },
+        "orgId": { "type": "string" },
+        "title": { "type": "string", "maxLength": 200 },
+        "mode": { "type": "string", "enum": ["live", "translate"] },
+        "targetLanguage": { "type": "string", "maxLength": 20 },
+        "voiceName": { "type": "string", "maxLength": 40 },
+        "lines": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "orgId", "title", "mode", "targetLanguage", "voiceName", "lines", "createdAt", "updatedAt"]
+    },
+    "CalculationItem": {
+      "title": "CalculationItem",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string" },
+        "orgId": { "type": "string" },
+        "type": { "type": "string", "enum": ["laboral", "plazos"] },
+        "title": { "type": "string", "maxLength": 200 },
+        "inputsSummary": { "type": "string", "maxLength": 2000 },
+        "resultSummary": { "type": "string", "maxLength": 2000 },
+        "totalAmountPyg": { "type": "number" },
+        "dueDate": { "type": "string", "maxLength": 80 },
+        "explanation": { "type": "string", "maxLength": 8000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "orgId", "type", "title", "inputsSummary", "resultSummary", "createdAt"]
+    },
+    "Organization": {
+      "title": "Organization",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string" },
+        "name": { "type": "string", "maxLength": 160 },
+        "plan": { "type": "string", "enum": ["gratuito", "profesional", "estudio"] },
+        "memberCount": { "type": "number" },
+        "memberUids": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "name", "plan", "memberCount", "memberUids", "createdAt", "updatedAt"]
+    },
+    "OrgMember": {
+      "title": "OrgMember",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "email": { "type": "string", "minLength": 3, "maxLength": 200 },
+        "displayName": { "type": "string", "minLength": 0, "maxLength": 120 },
+        "role": { "type": "string", "enum": ["owner", "admin", "abogado", "asistente", "lectura"] },
+        "joinedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "displayName", "role", "joinedAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "type": "object",
+      "properties": {
+        "actorUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "actorEmail": { "type": "string", "maxLength": 200 },
+        "action": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "resourceType": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "resourceId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "details": { "type": "string", "maxLength": 400 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["actorUid", "actorEmail", "action", "resourceType", "resourceId", "createdAt"]
+    },
+    "UsageSummary": {
+      "title": "UsageSummary",
+      "type": "object",
+      "properties": {
+        "monthKey": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}$" },
+        "chatRequests": { "type": "number" },
+        "documentAnalyses": { "type": "number" },
+        "draftGenerations": { "type": "number" },
+        "researchQueries": { "type": "number" },
+        "semanticSearches": { "type": "number" },
+        "voiceMinutes": { "type": "number" },
+        "imageGenerations": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["monthKey", "chatRequests", "documentAnalyses", "draftGenerations", "researchQueries", "semanticSearches", "voiceMinutes", "imageGenerations", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/profile/{docId}": { "schema": { "$ref": "#/entities/UserProfile" } },
+    "/users/{userId}/chats/{chatId}": { "schema": { "$ref": "#/entities/ChatThread" } },
+    "/users/{userId}/chats/{chatId}/messages/{messageId}": { "schema": { "$ref": "#/entities/ChatMessage" } },
+    "/users/{userId}/documents/{documentId}": { "schema": { "$ref": "#/entities/LegalDocument" } },
+    "/users/{userId}/documents/{documentId}/qa/{qaId}": { "schema": { "$ref": "#/entities/DocumentQa" } },
+    "/users/{userId}/drafts/{draftId}": { "schema": { "$ref": "#/entities/LegalDraft" } },
+    "/users/{userId}/corpus/{corpusId}": { "schema": { "$ref": "#/entities/CustomCorpusItem" } },
+    "/users/{userId}/researches/{researchId}": { "schema": { "$ref": "#/entities/ResearchItem" } },
+    "/users/{userId}/visuals/{visualId}": { "schema": { "$ref": "#/entities/VisualItem" } },
+    "/users/{userId}/voiceSessions/{sessionId}": { "schema": { "$ref": "#/entities/VoiceSession" } },
+    "/users/{userId}/calculations/{calcId}": { "schema": { "$ref": "#/entities/CalculationItem" } },
+    "/organizations/{orgId}": { "schema": { "$ref": "#/entities/Organization" } },
+    "/organizations/{orgId}/members/{memberUid}": { "schema": { "$ref": "#/entities/OrgMember" } },
+    "/organizations/{orgId}/auditLogs/{logId}": { "schema": { "$ref": "#/entities/AuditLog" } },
+    "/organizations/{orgId}/usage/{monthKey}": { "schema": { "$ref": "#/entities/UsageSummary" } }
+  }
+}

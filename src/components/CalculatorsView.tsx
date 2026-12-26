@@ -1,26 +1,45 @@
 import { useMemo, useState } from "react";
-import { Zap } from "lucide-react";
-import { formatGuaranies } from "../utils/storage.ts";
+import { Plus, Save, Trash2, X, Zap } from "lucide-react";
+import type { SavedCalculation } from "../types.ts";
+import { authenticatedFetch } from "../utils/api.ts";
+import {
+  calculateParaguayDeadline,
+  calculateParaguayLabor,
+  getParaguayHolidaysForYear,
+  IPS_RATES,
+  MINIMUM_WAGE_PRESETS,
+} from "../utils/paraguayLegal.ts";
+import {
+  formatGuaranies,
+  formatShortDate,
+  loadExtraDecreeHolidays,
+  saveExtraDecreeHolidays,
+} from "../utils/storage.ts";
+import { ConfirmDialog } from "./ConfirmDialog.tsx";
+import { ExportButtons } from "./ExportButtons.tsx";
 import { MarkdownContent } from "./MarkdownContent.tsx";
 
-const PARAGUAY_HOLIDAYS = new Set([
-  "01-01", // Año Nuevo
-  "03-01", // Día de los Héroes
-  "05-01", // Día del Trabajador
-  "05-14", // Independencia
-  "05-15", // Independencia
-  "06-12", // Paz del Chaco
-  "08-15", // Fundación de Asunción
-  "09-29", // Victoria de Boquerón
-  "12-08", // Virgen de Caacupé
-  "12-25", // Navidad
-]);
+interface CalculatorsViewProps {
+  calculations: SavedCalculation[];
+  onPersistCalculation?: (item: SavedCalculation) => void;
+  onDeleteCalculation?: (id: string) => void;
+  isAuthenticated: boolean;
+  onRequireSignIn?: () => void;
+  orgId?: string;
+}
 
-export function CalculatorsView() {
+export function CalculatorsView({
+  calculations,
+  onPersistCalculation,
+  onDeleteCalculation,
+  isAuthenticated,
+  onRequireSignIn,
+  orgId,
+}: CalculatorsViewProps) {
   const [tab, setTab] = useState<"laboral" | "plazos">("laboral");
 
-  // Labor severance state (Ley 213/93)
-  const [salary, setSalary] = useState<number>(3500000);
+  // Labor state
+  const [salary, setSalary] = useState<number>(MINIMUM_WAGE_PRESETS[0].monthlyPyg);
   const [years, setYears] = useState<number>(3);
   const [months, setMonths] = useState<number>(4);
   const [dismissalType, setDismissalType] = useState<"injustificado" | "renuncia" | "justificado">(
@@ -29,142 +48,147 @@ export function CalculatorsView() {
   const [daysWorkedMonth, setDaysWorkedMonth] = useState<number>(15);
   const [monthsWorkedYear, setMonthsWorkedYear] = useState<number>(6);
   const [includeNotice, setIncludeNotice] = useState<boolean>(true);
-  const [quickExplain, setQuickExplain] = useState<string>("");
-  const [quickLoading, setQuickLoading] = useState<boolean>(false);
-  const [quickError, setQuickError] = useState<string>("");
+  const [deductIps, setDeductIps] = useState<boolean>(true);
 
-  // Procedural deadline state (CPC Ley 1337/88)
+  // Deadlines state
   const [startDate, setStartDate] = useState<string>(() => new Date().toISOString().slice(0, 10));
   const [daysCount, setDaysCount] = useState<number>(18);
   const [dayType, setDayType] = useState<"habiles" | "corridos">("habiles");
+  const [includeFeriaJudicial, setIncludeFeriaJudicial] = useState<boolean>(true);
+  const [extraDecreeDates, setExtraDecreeDates] = useState<string[]>(() =>
+    loadExtraDecreeHolidays()
+  );
+  const [newDecreeDate, setNewDecreeDate] = useState("");
 
-  const labor = useMemo(() => {
-    const dailySalary = salary / 30;
-    const totalMonths = years * 12 + months;
-    const seniorityYearsForIndemnity = years + (months > 6 ? 1 : 0);
+  // Quick explain & save state
+  const [quickExplain, setQuickExplain] = useState("");
+  const [quickLoading, setQuickLoading] = useState(false);
+  const [quickError, setQuickError] = useState("");
+  const [savedMsg, setSavedMsg] = useState("");
+  const [deleteTarget, setDeleteTarget] = useState<SavedCalculation | null>(null);
 
-    // Preaviso Art. 87 CT
-    let preavisoDays = 0;
-    if (dismissalType === "injustificado" && includeNotice) {
-      if (totalMonths <= 12) preavisoDays = 30;
-      else if (totalMonths <= 60) preavisoDays = 45;
-      else if (totalMonths <= 120) preavisoDays = 60;
-      else preavisoDays = 90;
+  const labor = useMemo(
+    () =>
+      calculateParaguayLabor({
+        salary,
+        years,
+        months,
+        dismissalType,
+        daysWorkedMonth,
+        monthsWorkedYear,
+        includeNotice,
+        deductIps,
+      }),
+    [salary, years, months, dismissalType, daysWorkedMonth, monthsWorkedYear, includeNotice, deductIps]
+  );
+
+  const deadlineResult = useMemo(
+    () =>
+      calculateParaguayDeadline({
+        startDate,
+        daysCount,
+        dayType,
+        includeFeriaJudicial,
+        extraDecreeDates,
+      }),
+    [startDate, daysCount, dayType, includeFeriaJudicial, extraDecreeDates]
+  );
+
+  const activeYearHolidays = useMemo(() => {
+    const year = Number(startDate.slice(0, 4)) || new Date().getFullYear();
+    return getParaguayHolidaysForYear(year, extraDecreeDates);
+  }, [startDate, extraDecreeDates]);
+
+  const addDecreeDate = () => {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(newDecreeDate)) return;
+    const next = Array.from(new Set([...extraDecreeDates, newDecreeDate])).sort();
+    setExtraDecreeDates(next);
+    saveExtraDecreeHolidays(next);
+    setNewDecreeDate("");
+  };
+
+  const removeDecreeDate = (date: string) => {
+    const next = extraDecreeDates.filter((d) => d !== date);
+    setExtraDecreeDates(next);
+    saveExtraDecreeHolidays(next);
+  };
+
+  const buildSummaryText = () => {
+    if (tab === "laboral") {
+      return [
+        `Salario mensual: ${formatGuaranies(salary)} (Jornal: ${formatGuaranies(labor.dailySalary)})`,
+        `Antigüedad: ${years} años y ${months} meses | Causal: ${dismissalType}`,
+        `Preaviso (${labor.preavisoDays} días · Art. 87 CT): ${formatGuaranies(labor.preaviso)}`,
+        `Indemnización (${labor.seniorityYearsForIndemnity} años · Art. 91${labor.isStable ? "/97 doble" : ""}): ${formatGuaranies(labor.indemnizacion)}`,
+        `Vacaciones proporcionales (${labor.vacPropDays.toFixed(1)} días · Art. 218): ${formatGuaranies(labor.vacaciones)}`,
+        `Días trabajados (${daysWorkedMonth} días): ${formatGuaranies(labor.salarioDias)}`,
+        `Aguinaldo proporcional (Art. 243): ${formatGuaranies(labor.aguinaldo)}`,
+        `Total bruto: ${formatGuaranies(labor.grossTotal)}`,
+        `Deducción IPS obrero (${(IPS_RATES.workerRate * 100).toFixed(0)}% s/ salario+vacaciones): -${formatGuaranies(labor.ipsWorkerDeduction)}`,
+        `Aporte patronal referencial (${(IPS_RATES.employerRate * 100).toFixed(1)}%): ${formatGuaranies(labor.ipsEmployerContribution)}`,
+        `Total neto estimado: ${formatGuaranies(labor.netTotal)}`,
+        `Fuentes: ${MINIMUM_WAGE_PRESETS[0].source} | ${IPS_RATES.source}`,
+      ].join("\n");
     }
-    const preaviso = preavisoDays * dailySalary;
+    return [
+      `Notificación: ${startDate}`,
+      `Plazo: ${daysCount} días ${dayType} | Feria judicial enero: ${includeFeriaJudicial ? "Excluida" : "Incluida"}`,
+      `Vencimiento estimado: ${deadlineResult?.dueDateLabel ?? ""}`,
+      `Plazo de gracia (Art. 150 CPC, hasta 09:00 hs): ${deadlineResult?.graceDateLabel ?? ""}`,
+      `Feriados omitidos: ${deadlineResult?.skippedHolidays.map((h) => `${h.date} (${h.name})`).join(", ") || "Ninguno"}`,
+      `Días de feria judicial omitidos: ${deadlineResult?.skippedFeriaDays ?? 0}`,
+      `Fuentes: Ley N° 7544/2025, CPC Ley N° 1337/88, Acordadas CSJ feria de enero.`,
+    ].join("\n");
+  };
 
-    // Indemnización Art. 91 CT (15 días por año o fracción > 6 meses; doble si >= 10 años Art. 97)
-    const isStable = years >= 10;
-    const indemnizacion =
-      dismissalType === "injustificado"
-        ? seniorityYearsForIndemnity * 15 * dailySalary * (isStable ? 2 : 1)
-        : 0;
-
-    // Vacaciones proporcionales Art. 218 CT
-    const vacAnnualDays = years < 5 ? 12 : years < 10 ? 18 : 30;
-    const vacPropDays = (vacAnnualDays / 12) * Math.min(12, Math.max(0, monthsWorkedYear));
-    const vacaciones = vacPropDays * dailySalary;
-
-    // Días trabajados del mes en curso
-    const salarioDias = Math.max(0, Math.min(30, daysWorkedMonth)) * dailySalary;
-
-    // Aguinaldo proporcional Art. 243 CT
-    const aguinaldo =
-      ((salary * Math.max(0, monthsWorkedYear - 1) + salarioDias) / 12);
-
-    const total = preaviso + indemnizacion + vacaciones + salarioDias + aguinaldo;
-
-    return {
-      dailySalary,
-      preavisoDays,
-      preaviso,
-      indemnizacion,
-      isStable,
-      seniorityYearsForIndemnity,
-      vacPropDays,
-      vacaciones,
-      salarioDias,
-      aguinaldo,
-      total,
+  const handleSave = () => {
+    if (!isAuthenticated || !onPersistCalculation) {
+      onRequireSignIn?.();
+      return;
+    }
+    const item: SavedCalculation = {
+      id: `calc-${Date.now()}`,
+      type: tab,
+      title:
+        tab === "laboral"
+          ? `Liquidación ${dismissalType} (${years}a ${months}m)`
+          : `Plazo CPC ${daysCount}d ${dayType} (${startDate})`,
+      inputsSummary:
+        tab === "laboral"
+          ? `Salario ${formatGuaranies(salary)}, ${years}a ${months}m, ${dismissalType}, IPS ${deductIps ? "sí" : "no"}`
+          : `Inicio ${startDate}, ${daysCount} días ${dayType}, feria ${includeFeriaJudicial ? "excluida" : "incluida"}`,
+      resultSummary:
+        tab === "laboral"
+          ? `Neto estimado: ${formatGuaranies(labor.netTotal)}`
+          : `Vence: ${deadlineResult?.dueDateLabel ?? ""}`,
+      totalAmountPyg: tab === "laboral" ? Math.round(labor.netTotal) : undefined,
+      dueDate: tab === "plazos" ? deadlineResult?.dueDateIso : undefined,
+      explanation: quickExplain || undefined,
+      createdAt: new Date().toISOString(),
+      orgId,
     };
-  }, [salary, years, months, dismissalType, daysWorkedMonth, monthsWorkedYear, includeNotice]);
-
-  const deadlineResult = useMemo(() => {
-    const start = new Date(`${startDate}T12:00:00`);
-    if (Number.isNaN(start.getTime())) return null;
-
-    const current = new Date(start);
-    let counted = 0;
-    const target = Math.max(1, Math.min(365, daysCount));
-
-    while (counted < target) {
-      current.setDate(current.getDate() + 1);
-      if (dayType === "corridos") {
-        counted++;
-      } else {
-        const dow = current.getDay();
-        const mmdd = `${String(current.getMonth() + 1).padStart(2, "0")}-${String(
-          current.getDate()
-        ).padStart(2, "0")}`;
-        if (dow !== 0 && dow !== 6 && !PARAGUAY_HOLIDAYS.has(mmdd)) {
-          counted++;
-        }
-      }
-    }
-
-    // Next business day for Art. 150 grace period (09:00 hs)
-    const grace = new Date(current);
-    grace.setDate(grace.getDate() + 1);
-    while (
-      grace.getDay() === 0 ||
-      grace.getDay() === 6 ||
-      PARAGUAY_HOLIDAYS.has(
-        `${String(grace.getMonth() + 1).padStart(2, "0")}-${String(grace.getDate()).padStart(2, "0")}`
-      )
-    ) {
-      grace.setDate(grace.getDate() + 1);
-    }
-
-    const fmt = (d: Date) =>
-      new Intl.DateTimeFormat("es-PY", {
-        weekday: "long",
-        day: "2-digit",
-        month: "long",
-        year: "numeric",
-      }).format(d);
-
-    return {
-      dueDate: fmt(current),
-      graceDate: fmt(grace),
-    };
-  }, [startDate, daysCount, dayType]);
+    onPersistCalculation(item);
+    setSavedMsg("Cálculo guardado en Cloud Firestore.");
+    setTimeout(() => setSavedMsg(""), 3000);
+  };
 
   const askQuickExplain = async () => {
+    if (!isAuthenticated) {
+      setQuickError("Inicia sesión con Google para obtener la explicación jurídica.");
+      onRequireSignIn?.();
+      return;
+    }
     setQuickLoading(true);
     setQuickError("");
     setQuickExplain("");
-
     try {
-      const ctx =
-        tab === "laboral"
-          ? `Cálculo laboral Paraguay (Ley 213/93): salario ${formatGuaranies(
-              salary
-            )}, antigüedad ${years} años y ${months} meses, causal ${dismissalType}, preaviso ${formatGuaranies(
-              labor.preaviso
-            )}, indemnización ${formatGuaranies(labor.indemnizacion)}, vacaciones ${formatGuaranies(
-              labor.vacaciones
-            )}, aguinaldo ${formatGuaranies(labor.aguinaldo)}, total ${formatGuaranies(labor.total)}.`
-          : `Cálculo de plazo procesal CPC Paraguay (Ley 1337/88): notificación ${startDate}, plazo ${daysCount} días ${dayType}, vencimiento ${
-              deadlineResult?.dueDate ?? ""
-            }, gracia Art. 150 ${deadlineResult?.graceDate ?? ""}.`;
-
-      const res = await fetch("/api/quick", {
+      const res = await authenticatedFetch("/api/quick", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          context: ctx,
+          context: buildSummaryText(),
           prompt:
-            "Explica brevemente el fundamento legal de este cálculo en Paraguay, posibles descuentos (como IPS) y cualquier precaución práctica.",
+            "Explica brevemente el fundamento legal de este cálculo en Paraguay, posibles descuentos IPS y precauciones prácticas.",
         }),
       });
       const data = await res.json();
@@ -181,10 +205,10 @@ export function CalculatorsView() {
     <div className="mx-auto max-w-5xl space-y-6 pb-12">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div className="space-y-1">
-          <h1 className="text-2xl font-semibold text-[#111827]">Herramientas Rápidas</h1>
+          <h1 className="text-2xl font-semibold text-[#111827]">Calculadoras Jurídicas Paraguay</h1>
           <p className="text-sm text-[#4B5563]">
-            Cálculos instantáneos conforme al Código del Trabajo (Ley N° 213/93) y Código Procesal
-            Civil (Ley N° 1337/88), con explicación legal de baja latencia.
+            Valores oficiales actualizados (MTESS, IPS, Ley N° 7544/2025, CPC Ley N° 1337/88 y
+            feria judicial CSJ de enero).
           </p>
         </div>
 
@@ -195,11 +219,11 @@ export function CalculatorsView() {
               setTab("laboral");
               setQuickExplain("");
             }}
-            className={`px-3.5 py-1.5 text-xs font-medium rounded-sm cursor-pointer transition-colors ${
-              tab === "laboral" ? "bg-white text-[#111827]" : "text-[#4B5563] hover:text-[#111827]"
+            className={`px-3.5 py-1.5 text-xs font-medium rounded-sm cursor-pointer ${
+              tab === "laboral" ? "bg-white text-[#111827]" : "text-[#4B5563]"
             }`}
           >
-            Liquidación laboral
+            Liquidación laboral + IPS
           </button>
           <button
             type="button"
@@ -207,11 +231,11 @@ export function CalculatorsView() {
               setTab("plazos");
               setQuickExplain("");
             }}
-            className={`px-3.5 py-1.5 text-xs font-medium rounded-sm cursor-pointer transition-colors ${
-              tab === "plazos" ? "bg-white text-[#111827]" : "text-[#4B5563] hover:text-[#111827]"
+            className={`px-3.5 py-1.5 text-xs font-medium rounded-sm cursor-pointer ${
+              tab === "plazos" ? "bg-white text-[#111827]" : "text-[#4B5563]"
             }`}
           >
-            Plazos procesales CPC
+            Plazos CPC + Feriados
           </button>
         </div>
       </div>
@@ -219,6 +243,27 @@ export function CalculatorsView() {
       {tab === "laboral" ? (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           <section className="lg:col-span-6 bg-white border border-[#E5E7EB] p-6 space-y-4">
+            <div className="space-y-2">
+              <label className="text-xs font-medium text-[#374151]">
+                Referencia de salario mínimo legal vigente
+              </label>
+              <div className="flex flex-wrap gap-2">
+                {MINIMUM_WAGE_PRESETS.map((preset) => (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    onClick={() => setSalary(preset.monthlyPyg)}
+                    className="px-2.5 py-1 text-[11px] font-medium text-[#162B4D] border border-[#D1D5DB] hover:bg-[#F3F4F6] rounded-md cursor-pointer"
+                  >
+                    {preset.id}: {formatGuaranies(preset.monthlyPyg)}
+                  </button>
+                ))}
+              </div>
+              <p className="text-[11px] text-[#6B7280]">
+                {MINIMUM_WAGE_PRESETS[0].source} · Actualizado: {MINIMUM_WAGE_PRESETS[0].updatedAt}
+              </p>
+            </div>
+
             <div className="space-y-1.5">
               <label className="text-xs font-medium text-[#374151]">
                 Salario mensual promedio (PYG)
@@ -242,7 +287,7 @@ export function CalculatorsView() {
                   max={60}
                   value={years}
                   onChange={(e) => setYears(Math.max(0, Number(e.target.value) || 0))}
-                  className="w-full border border-[#D1D5DB] rounded-md px-3 py-2 text-sm font-mono tabular-nums"
+                  className="w-full border border-[#D1D5DB] rounded-md px-3 py-2 text-sm font-mono"
                 />
               </div>
               <div className="space-y-1.5">
@@ -253,7 +298,7 @@ export function CalculatorsView() {
                   max={11}
                   value={months}
                   onChange={(e) => setMonths(Math.min(11, Math.max(0, Number(e.target.value) || 0)))}
-                  className="w-full border border-[#D1D5DB] rounded-md px-3 py-2 text-sm font-mono tabular-nums"
+                  className="w-full border border-[#D1D5DB] rounded-md px-3 py-2 text-sm font-mono"
                 />
               </div>
             </div>
@@ -281,10 +326,8 @@ export function CalculatorsView() {
                   min={0}
                   max={30}
                   value={daysWorkedMonth}
-                  onChange={(e) =>
-                    setDaysWorkedMonth(Math.min(30, Math.max(0, Number(e.target.value) || 0)))
-                  }
-                  className="w-full border border-[#D1D5DB] rounded-md px-3 py-2 text-sm font-mono tabular-nums"
+                  onChange={(e) => setDaysWorkedMonth(Math.min(30, Math.max(0, Number(e.target.value) || 0)))}
+                  className="w-full border border-[#D1D5DB] rounded-md px-3 py-2 text-sm font-mono"
                 />
               </div>
               <div className="space-y-1.5">
@@ -294,103 +337,121 @@ export function CalculatorsView() {
                   min={1}
                   max={12}
                   value={monthsWorkedYear}
-                  onChange={(e) =>
-                    setMonthsWorkedYear(Math.min(12, Math.max(1, Number(e.target.value) || 1)))
-                  }
-                  className="w-full border border-[#D1D5DB] rounded-md px-3 py-2 text-sm font-mono tabular-nums"
+                  onChange={(e) => setMonthsWorkedYear(Math.min(12, Math.max(1, Number(e.target.value) || 1)))}
+                  className="w-full border border-[#D1D5DB] rounded-md px-3 py-2 text-sm font-mono"
                 />
               </div>
             </div>
 
-            {dismissalType === "injustificado" && (
+            <div className="space-y-2 pt-1">
+              {dismissalType === "injustificado" && (
+                <label className="flex items-center gap-2 text-xs text-[#4B5563] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={includeNotice}
+                    onChange={(e) => setIncludeNotice(e.target.checked)}
+                  />
+                  Incluir preaviso omitido (Art. 87 CT)
+                </label>
+              )}
               <label className="flex items-center gap-2 text-xs text-[#4B5563] cursor-pointer">
                 <input
                   type="checkbox"
-                  checked={includeNotice}
-                  onChange={(e) => setIncludeNotice(e.target.checked)}
+                  checked={deductIps}
+                  onChange={(e) => setDeductIps(e.target.checked)}
                 />
-                Incluir preaviso omitido (Art. 87 CT)
+                Descontar aporte obrero IPS 9% (s/ salario y vacaciones; excluye aguinaldo e indemnización)
               </label>
-            )}
+              <p className="text-[11px] text-[#6B7280]">
+                {IPS_RATES.source} · Actualizado: {IPS_RATES.updatedAt}
+              </p>
+            </div>
           </section>
 
           <section className="lg:col-span-6 bg-white border border-[#E5E7EB] p-6 space-y-5">
             <div className="flex items-baseline justify-between border-b border-[#E5E7EB] pb-3">
               <h2 className="text-base font-semibold text-[#111827]">Resumen estimado</h2>
-              <span className="text-xs text-[#6B7280] font-mono tabular-nums">
-                Jornal: {formatGuaranies(labor.dailySalary)}
+              <span className="text-xs text-[#6B7280] font-mono">
+                Jornal (÷30): {formatGuaranies(labor.dailySalary)}
               </span>
             </div>
 
             <div className="divide-y divide-[#E5E7EB] text-sm">
-              <div className="py-2.5 flex justify-between gap-4">
+              <div className="py-2 flex justify-between gap-4">
+                <span className="text-[#4B5563]">Preaviso ({labor.preavisoDays} días · Art. 87)</span>
+                <span className="font-mono">{formatGuaranies(labor.preaviso)}</span>
+              </div>
+              <div className="py-2 flex justify-between gap-4">
                 <span className="text-[#4B5563]">
-                  Preaviso sustitutivo ({labor.preavisoDays} días · Art. 87)
+                  Indemnización ({labor.seniorityYearsForIndemnity} años · Art. 91{labor.isStable ? " doble" : ""})
                 </span>
-                <span className="font-mono tabular-nums text-[#111827]">
-                  {formatGuaranies(labor.preaviso)}
-                </span>
+                <span className="font-mono">{formatGuaranies(labor.indemnizacion)}</span>
               </div>
-              <div className="py-2.5 flex justify-between gap-4">
-                <span className="text-[#4B5563]">
-                  Indemnización ({labor.seniorityYearsForIndemnity} años · Art. 91
-                  {labor.isStable ? " doble estabilidad" : ""})
-                </span>
-                <span className="font-mono tabular-nums text-[#111827]">
-                  {formatGuaranies(labor.indemnizacion)}
-                </span>
+              <div className="py-2 flex justify-between gap-4">
+                <span className="text-[#4B5563]">Vacaciones ({labor.vacPropDays.toFixed(1)} días · Art. 218)</span>
+                <span className="font-mono">{formatGuaranies(labor.vacaciones)}</span>
               </div>
-              <div className="py-2.5 flex justify-between gap-4">
-                <span className="text-[#4B5563]">
-                  Vacaciones proporcionales ({labor.vacPropDays.toFixed(1)} días · Art. 218)
-                </span>
-                <span className="font-mono tabular-nums text-[#111827]">
-                  {formatGuaranies(labor.vacaciones)}
-                </span>
+              <div className="py-2 flex justify-between gap-4">
+                <span className="text-[#4B5563]">Días trabajados</span>
+                <span className="font-mono">{formatGuaranies(labor.salarioDias)}</span>
               </div>
-              <div className="py-2.5 flex justify-between gap-4">
-                <span className="text-[#4B5563]">Salario días trabajados</span>
-                <span className="font-mono tabular-nums text-[#111827]">
-                  {formatGuaranies(labor.salarioDias)}
-                </span>
-              </div>
-              <div className="py-2.5 flex justify-between gap-4">
+              <div className="py-2 flex justify-between gap-4">
                 <span className="text-[#4B5563]">Aguinaldo proporcional (Art. 243)</span>
-                <span className="font-mono tabular-nums text-[#111827]">
-                  {formatGuaranies(labor.aguinaldo)}
+                <span className="font-mono">{formatGuaranies(labor.aguinaldo)}</span>
+              </div>
+              <div className="py-2 flex justify-between gap-4 font-medium">
+                <span className="text-[#374151]">Total bruto</span>
+                <span className="font-mono">{formatGuaranies(labor.grossTotal)}</span>
+              </div>
+              {deductIps && (
+                <div className="py-2 flex justify-between gap-4 text-[#9E1B32]">
+                  <span>Retención IPS obrero (9%)</span>
+                  <span className="font-mono">-{formatGuaranies(labor.ipsWorkerDeduction)}</span>
+                </div>
+              )}
+              <div className="pt-3 flex justify-between items-baseline gap-4">
+                <span className="font-semibold text-[#162B4D]">Total neto estimado</span>
+                <span className="text-xl font-semibold font-mono text-[#162B4D]">
+                  {formatGuaranies(labor.netTotal)}
                 </span>
               </div>
-              <div className="pt-4 flex justify-between items-baseline gap-4">
-                <span className="font-semibold text-[#162B4D]">Total bruto estimado</span>
-                <span className="text-xl font-semibold font-mono tabular-nums text-[#162B4D]">
-                  {formatGuaranies(labor.total)}
-                </span>
-              </div>
+              <p className="pt-2 text-[11px] text-[#6B7280]">
+                Aporte patronal referencial IPS (16,5%): {formatGuaranies(labor.ipsEmployerContribution)}
+              </p>
             </div>
 
-            <button
-              type="button"
-              onClick={() => void askQuickExplain()}
-              disabled={quickLoading}
-              className="w-full inline-flex items-center justify-center gap-2 py-2 text-xs font-medium text-[#162B4D] border border-[#D1D5DB] hover:bg-[#F3F4F6] rounded-md cursor-pointer"
-            >
-              <Zap className="w-3.5 h-3.5" />
-              {quickLoading ? "Explicando..." : "Explicación rápida (gemini-3.5-flash-lite)"}
-            </button>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => void askQuickExplain()}
+                disabled={quickLoading}
+                className="flex-1 inline-flex items-center justify-center gap-1.5 py-2 text-xs font-medium text-[#162B4D] border border-[#D1D5DB] hover:bg-[#F3F4F6] rounded-md cursor-pointer"
+              >
+                <Zap className="w-3.5 h-3.5" />
+                {quickLoading ? "Explicando..." : "Explicar fundamento"}
+              </button>
+              <button
+                type="button"
+                onClick={handleSave}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-[#162B4D] rounded-md cursor-pointer"
+              >
+                <Save className="w-3.5 h-3.5" />
+                Guardar
+              </button>
+            </div>
+            <ExportButtons title="Liquidación laboral Paraguay" content={buildSummaryText()} />
           </section>
         </div>
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           <section className="lg:col-span-6 bg-white border border-[#E5E7EB] p-6 space-y-4">
             <div className="space-y-1.5">
-              <label className="text-xs font-medium text-[#374151]">
-                Fecha de notificación
-              </label>
+              <label className="text-xs font-medium text-[#374151]">Fecha de notificación</label>
               <input
                 type="date"
                 value={startDate}
                 onChange={(e) => setStartDate(e.target.value)}
-                className="w-full border border-[#D1D5DB] rounded-md px-3 py-2 text-sm font-mono tabular-nums"
+                className="w-full border border-[#D1D5DB] rounded-md px-3 py-2 text-sm font-mono"
               />
             </div>
 
@@ -403,7 +464,7 @@ export function CalculatorsView() {
                   max={365}
                   value={daysCount}
                   onChange={(e) => setDaysCount(Math.max(1, Number(e.target.value) || 1))}
-                  className="w-full border border-[#D1D5DB] rounded-md px-3 py-2 text-sm font-mono tabular-nums"
+                  className="w-full border border-[#D1D5DB] rounded-md px-3 py-2 text-sm font-mono"
                 />
               </div>
               <div className="space-y-1.5">
@@ -418,11 +479,66 @@ export function CalculatorsView() {
                 </select>
               </div>
             </div>
-            <p className="text-xs text-[#6B7280] leading-relaxed">
-              Excluye fines de semana y feriados nacionales fijos de Paraguay cuando seleccionas días
-              hábiles. Verifica siempre feriados móviles (Semana Santa, traslados oficiales) y la
-              feria judicial de enero.
-            </p>
+
+            <label className="flex items-center gap-2 text-xs text-[#4B5563] cursor-pointer">
+              <input
+                type="checkbox"
+                checked={includeFeriaJudicial}
+                onChange={(e) => setIncludeFeriaJudicial(e.target.checked)}
+              />
+              Excluir feria judicial CSJ (1 al 31 de enero)
+            </label>
+
+            <div className="border-t border-[#E5E7EB] pt-3 space-y-2">
+              <p className="text-xs font-semibold text-[#374151]">
+                Agregar feriado / traslado por decreto oficial
+              </p>
+              <div className="flex gap-2">
+                <input
+                  type="date"
+                  value={newDecreeDate}
+                  onChange={(e) => setNewDecreeDate(e.target.value)}
+                  className="flex-1 border border-[#D1D5DB] rounded-md px-3 py-1.5 text-xs font-mono"
+                />
+                <button
+                  type="button"
+                  onClick={addDecreeDate}
+                  className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-[#162B4D] border border-[#D1D5DB] rounded-md cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  Agregar
+                </button>
+              </div>
+              {extraDecreeDates.length > 0 && (
+                <div className="flex flex-wrap gap-1.5">
+                  {extraDecreeDates.map((d) => (
+                    <span
+                      key={d}
+                      className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-mono bg-[#EEF2F7] text-[#162B4D]"
+                    >
+                      {d}
+                      <button type="button" onClick={() => removeDecreeDate(d)} className="cursor-pointer">
+                        <X className="w-3 h-3" />
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <details className="text-xs text-[#4B5563] border-t border-[#E5E7EB] pt-3">
+              <summary className="cursor-pointer font-medium text-[#374151]">
+                Ver feriados cargados ({activeYearHolidays.length}) · incluye Semana Santa y decretos
+              </summary>
+              <ul className="mt-2 space-y-1 max-h-40 overflow-y-auto">
+                {activeYearHolidays.map((h) => (
+                  <li key={`${h.date}-${h.name}`} className="flex justify-between gap-2 text-[11px]">
+                    <span className="font-mono">{h.date}</span>
+                    <span className="truncate">{h.name}</span>
+                  </li>
+                ))}
+              </ul>
+            </details>
           </section>
 
           <section className="lg:col-span-6 bg-white border border-[#E5E7EB] p-6 space-y-4">
@@ -430,11 +546,11 @@ export function CalculatorsView() {
               Vencimiento estimado
             </h2>
             {deadlineResult && (
-              <div className="space-y-4">
+              <div className="space-y-3">
                 <div>
                   <p className="text-xs text-[#6B7280]">Último día del plazo</p>
                   <p className="mt-0.5 text-lg font-semibold text-[#162B4D] capitalize">
-                    {deadlineResult.dueDate}
+                    {deadlineResult.dueDateLabel}
                   </p>
                 </div>
                 <div className="border-t border-[#E5E7EB] pt-3">
@@ -442,25 +558,54 @@ export function CalculatorsView() {
                     Cargo extraordinario / Plazo de gracia (Art. 150 CPC, hasta las 09:00 hs)
                   </p>
                   <p className="mt-0.5 text-sm font-medium text-[#111827] capitalize">
-                    {deadlineResult.graceDate}
+                    {deadlineResult.graceDateLabel}
                   </p>
                 </div>
+                {(deadlineResult.skippedHolidays.length > 0 || deadlineResult.skippedFeriaDays > 0) && (
+                  <div className="border-t border-[#E5E7EB] pt-3 text-xs text-[#4B5563] space-y-1">
+                    {deadlineResult.skippedFeriaDays > 0 && (
+                      <p>Días de feria judicial omitidos: {deadlineResult.skippedFeriaDays}</p>
+                    )}
+                    {deadlineResult.skippedHolidays.length > 0 && (
+                      <p>
+                        Feriados omitidos:{" "}
+                        {deadlineResult.skippedHolidays.map((h) => `${h.date} (${h.name})`).join(", ")}
+                      </p>
+                    )}
+                  </div>
+                )}
               </div>
             )}
 
-            <button
-              type="button"
-              onClick={() => void askQuickExplain()}
-              disabled={quickLoading}
-              className="w-full inline-flex items-center justify-center gap-2 py-2 text-xs font-medium text-[#162B4D] border border-[#D1D5DB] hover:bg-[#F3F4F6] rounded-md cursor-pointer"
-            >
-              <Zap className="w-3.5 h-3.5" />
-              {quickLoading ? "Explicando..." : "Explicación rápida (gemini-3.5-flash-lite)"}
-            </button>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => void askQuickExplain()}
+                disabled={quickLoading}
+                className="flex-1 inline-flex items-center justify-center gap-1.5 py-2 text-xs font-medium text-[#162B4D] border border-[#D1D5DB] hover:bg-[#F3F4F6] rounded-md cursor-pointer"
+              >
+                <Zap className="w-3.5 h-3.5" />
+                {quickLoading ? "Explicando..." : "Explicar fundamento"}
+              </button>
+              <button
+                type="button"
+                onClick={handleSave}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-[#162B4D] rounded-md cursor-pointer"
+              >
+                <Save className="w-3.5 h-3.5" />
+                Guardar
+              </button>
+            </div>
+            <ExportButtons title="Cálculo de plazo procesal CPC" content={buildSummaryText()} />
           </section>
         </div>
       )}
 
+      {savedMsg && (
+        <p className="text-xs text-[#166534] bg-[#F0FDF4] border border-[#BBF7D0] px-4 py-2 rounded-md">
+          {savedMsg}
+        </p>
+      )}
       {quickError && (
         <p className="text-xs text-[#9E1B32] bg-[#FDF2F4] border border-[#F5C2CB] px-4 py-2.5 rounded-md">
           {quickError}
@@ -468,12 +613,51 @@ export function CalculatorsView() {
       )}
       {quickExplain && (
         <div className="bg-white border border-[#E5E7EB] p-6">
-          <p className="text-xs font-medium text-[#162B4D] mb-2">
-            Nota jurídica rápida · gemini-3.5-flash-lite
-          </p>
           <MarkdownContent content={quickExplain} />
         </div>
       )}
+
+      {/* Saved Calculations History */}
+      <section className="space-y-3 pt-4 border-t border-[#E5E7EB]">
+        <h2 className="text-sm font-semibold text-[#111827]">
+          Cálculos guardados ({calculations.length})
+        </h2>
+        <div className="bg-white border border-[#E5E7EB] divide-y divide-[#E5E7EB]">
+          {calculations.length === 0 ? (
+            <p className="p-4 text-xs text-[#6B7280]">No hay cálculos guardados aún.</p>
+          ) : (
+            calculations.map((c) => (
+              <div key={c.id} className="group px-4 py-3 flex items-center justify-between gap-4">
+                <div className="min-w-0">
+                  <p className="text-xs font-medium text-[#111827]">{c.title}</p>
+                  <p className="text-[11px] text-[#6B7280]">
+                    {c.resultSummary} · {formatShortDate(c.createdAt)}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  aria-label="Eliminar cálculo"
+                  onClick={() => setDeleteTarget(c)}
+                  className="p-1 text-[#6B7280] hover:text-[#9E1B32] opacity-0 group-hover:opacity-100 cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            ))
+          )}
+        </div>
+      </section>
+
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        title="¿Eliminar este cálculo?"
+        description={`Se eliminará «${deleteTarget?.title ?? ""}».`}
+        onConfirm={() => {
+          if (deleteTarget) onDeleteCalculation?.(deleteTarget.id);
+          setDeleteTarget(null);
+        }}
+        onCancel={() => setDeleteTarget(null)}
+      />
     </div>
   );
 }

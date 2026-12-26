@@ -1,14 +1,13 @@
-import express from "express";
+import express, { type Request, type Response, type NextFunction } from "express";
 import http from "node:http";
 import path from "node:path";
 import fs from "node:fs";
 import multer from "multer";
 import mammoth from "mammoth";
-import * as XLSX from "xlsx";
-import JSZip from "jszip";
 import dotenv from "dotenv";
 import { WebSocketServer, WebSocket } from "ws";
 import { Modality, type LiveServerMessage } from "@google/genai";
+import { z } from "zod";
 import {
   ai,
   liveAi,
@@ -20,19 +19,101 @@ import {
   isValidModelId,
 } from "./server/gemini.ts";
 import { PARAGUAY_LEGAL_CORPUS } from "./server/legalCorpus.ts";
+import {
+  requireAuth,
+  verifyBearerToken,
+  paidModelsEnabled,
+  type AuthenticatedUser,
+} from "./server/auth.ts";
+import {
+  assertSafeZipArchive,
+  ChatRequestSchema,
+  createRateLimiter,
+  CustomDocSchema,
+  DeepResearchRequestSchema,
+  DraftRequestSchema,
+  extractTextFromXlsxSafe,
+  getClientIp,
+  ImageRequestSchema,
+  isAllowedMediaMagic,
+  isAllowedOrigin,
+  QuickRequestSchema,
+  registerResearchOwner,
+  validateDocumentFile,
+  verifyResearchOwner,
+  WebResearchRequestSchema,
+  checkSlidingLimit,
+} from "./server/security.ts";
 
 dotenv.config();
 
 const PORT = Number(process.env.PORT || 3000);
 const isProduction = process.env.NODE_ENV === "production";
 
-const app = express();
-app.use(express.json({ limit: "15mb" }));
+const PAID_MODEL_IDS = new Set([
+  "gemini-4-carbon",
+  "gemini-4-neon",
+  "gemini-nano-banana-3",
+  "deep-research-preview-04-2026",
+]);
 
-// In-memory upload handler (no disk path traversal risk)
+const app = express();
+app.set("trust proxy", 1);
+app.disable("x-powered-by");
+
+// Security headers (iframe-friendly for AI Studio preview: no X-Frame-Options)
+app.use((_req, res, next) => {
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
+  res.setHeader("Permissions-Policy", "camera=(), geolocation=(), microphone=(self)");
+  next();
+});
+
+app.use(express.json({ limit: "2mb" }));
+
+// Strict Origin verification for API requests (never wildcard CORS on authenticated endpoints)
+app.use("/api", (req, res, next) => {
+  if (!isAllowedOrigin(req)) {
+    res.status(403).json({
+      error: "Origen de solicitud no autorizado.",
+      code: "ORIGIN_FORBIDDEN",
+    });
+    return;
+  }
+  next();
+});
+
+// Rate limiters tiered by operation cost (per UID + per IP)
+const standardAiLimiter = createRateLimiter({
+  bucket: "ai_std",
+  maxPerUser: 40,
+  maxPerIp: 80,
+  windowMs: 60 * 1000,
+});
+
+const heavyAiLimiter = createRateLimiter({
+  bucket: "ai_heavy",
+  maxPerUser: 12,
+  maxPerIp: 24,
+  windowMs: 60 * 1000,
+});
+
+const researchLimiter = createRateLimiter({
+  bucket: "ai_research",
+  maxPerUser: 8,
+  maxPerIp: 16,
+  windowMs: 5 * 60 * 1000,
+});
+
+// In-memory upload handler (no disk path traversal risk, capped to 20 MB and 1 file)
 const upload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: 20 * 1024 * 1024 },
+  limits: {
+    fileSize: 20 * 1024 * 1024,
+    files: 1,
+    fields: 10,
+    fieldSize: 512 * 1024,
+  },
 });
 
 // Cache embeddings for base statutory corpus
@@ -67,47 +148,44 @@ function buildRoleInstruction(role: string): string {
 
   const roleMap: Record<string, string> = {
     general:
-      base + " Enfoque integral: derecho civil, constitucional, laboral, penal, tributario y administrativo paraguayo.",
+      base +
+      " Enfoque integral: derecho civil, constitucional, laboral, penal, tributario y administrativo paraguayo.",
     constitucional:
-      base + " Especialidad prioritaria: Derecho Constitucional, garantías (amparo, hábeas corpus, hábeas data), acciones de inconstitucionalidad ante la Sala Constitucional de la CSJ.",
+      base +
+      " Especialidad prioritaria: Derecho Constitucional, garantías (amparo, hábeas corpus, hábeas data), acciones de inconstitucionalidad ante la Sala Constitucional de la CSJ.",
     civil:
-      base + " Especialidad prioritaria: Derecho Civil y Comercial (Código Civil Ley N° 1183/85, obligaciones, contratos, sucesiones, derechos reales, responsabilidad civil y CPC Ley N° 1337/88).",
+      base +
+      " Especialidad prioritaria: Derecho Civil y Comercial (Código Civil Ley N° 1183/85, obligaciones, contratos, sucesiones, derechos reales, responsabilidad civil y CPC Ley N° 1337/88).",
     laboral:
-      base + " Especialidad prioritaria: Derecho Laboral y Seguridad Social (Código del Trabajo Ley N° 213/93, Código Procesal del Trabajo, IPS, liquidaciones, estabilidad laboral y MTESS).",
+      base +
+      " Especialidad prioritaria: Derecho Laboral y Seguridad Social (Código del Trabajo Ley N° 213/93, Código Procesal del Trabajo, IPS, liquidaciones, estabilidad laboral y MTESS).",
     penal:
-      base + " Especialidad prioritaria: Derecho Penal y Procesal Penal (Código Penal Ley N° 1160/97 y sus reformas, CPP Ley N° 1286/98, garantías procesales, medidas cautelares y salidas alternativas).",
+      base +
+      " Especialidad prioritaria: Derecho Penal y Procesal Penal (Código Penal Ley N° 1160/97 y sus reformas, CPP Ley N° 1286/98, garantías procesales, medidas cautelares y salidas alternativas).",
     tributario:
-      base + " Especialidad prioritaria: Derecho Tributario, Societario y Corporativo (Ley N° 6380/19, DNIT, IRE/IDU/IVA/IRP, EAS Ley N° 6446/19, S.A., S.R.L., beneficiario final y compliance).",
+      base +
+      " Especialidad prioritaria: Derecho Tributario, Societario y Corporativo (Ley N° 6380/19, DNIT, IRE/IDU/IVA/IRP, EAS Ley N° 6446/19, S.A., S.R.L., beneficiario final y compliance).",
     administrativo:
-      base + " Especialidad prioritaria: Derecho Administrativo y Contrataciones Públicas (Ley N° 7021/22, DNCP, pliegos, protestas, sumarios administrativos y contencioso-administrativo).",
+      base +
+      " Especialidad prioritaria: Derecho Administrativo y Contrataciones Públicas (Ley N° 7021/22, DNCP, pliegos, protestas, sumarios administrativos y contencioso-administrativo).",
   };
   return roleMap[role] ?? roleMap.general;
 }
 
-async function extractTextFromOfficeFile(
-  buffer: Buffer,
-  ext: string,
-  mimeType: string
-): Promise<string> {
-  if (ext === ".txt" || ext === ".csv" || mimeType.startsWith("text/")) {
+async function extractTextFromOfficeFile(buffer: Buffer, ext: string): Promise<string> {
+  if (ext === ".txt" || ext === ".csv") {
     return buffer.toString("utf-8").slice(0, 60000);
   }
   if (ext === ".docx") {
+    await assertSafeZipArchive(buffer);
     const res = await mammoth.extractRawText({ buffer });
     return (res.value || "").slice(0, 60000);
   }
   if (ext === ".xlsx") {
-    const workbook = XLSX.read(buffer, { type: "buffer" });
-    const parts: string[] = [];
-    for (const sheetName of workbook.SheetNames.slice(0, 10)) {
-      const sheet = workbook.Sheets[sheetName];
-      const csv = XLSX.utils.sheet_to_csv(sheet);
-      parts.push(`--- Hoja: ${sheetName} ---\n${csv}`);
-    }
-    return parts.join("\n\n").slice(0, 60000);
+    return extractTextFromXlsxSafe(buffer);
   }
   if (ext === ".pptx") {
-    const zip = await JSZip.loadAsync(buffer);
+    const zip = await assertSafeZipArchive(buffer);
     const slideFiles = Object.keys(zip.files)
       .filter((name) => /^ppt\/slides\/slide\d+\.xml$/.test(name))
       .sort((a, b) => {
@@ -116,6 +194,7 @@ async function extractTextFromOfficeFile(
         return na - nb;
       });
     const slideTexts: string[] = [];
+    let totalLen = 0;
     for (const fileName of slideFiles.slice(0, 60)) {
       const xml = await zip.files[fileName].async("string");
       const matches = xml.match(/<a:t[^>]*>([\s\S]*?)<\/a:t>/g) ?? [];
@@ -133,7 +212,10 @@ async function extractTextFromOfficeFile(
         .trim();
       if (text) {
         const num = fileName.match(/\d+/)?.[0] ?? "";
-        slideTexts.push(`Diapositiva ${num}: ${text}`);
+        const entry = `Diapositiva ${num}: ${text}`;
+        slideTexts.push(entry);
+        totalLen += entry.length;
+        if (totalLen >= 60000) break;
       }
     }
     return slideTexts.join("\n\n").slice(0, 60000);
@@ -141,44 +223,68 @@ async function extractTextFromOfficeFile(
   return "";
 }
 
-// Health check
+function sendPaidDisabled(res: Response, featureLabel: string): void {
+  res.status(403).json({
+    error: `${featureLabel} requiere una clave de API con facturación habilitada y la variable ENABLE_PAID_MODELS="true" configurada en el servidor.`,
+    code: "PAID_MODEL_DISABLED",
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Public read-only endpoints (non-AI, static metadata)
+// ---------------------------------------------------------------------------
 app.get("/api/health", (_req, res) => {
-  res.json({ ok: true });
+  res.json({ ok: true, timestamp: new Date().toISOString() });
 });
 
+app.get("/api/corpus", (_req, res) => {
+  res.json({ items: PARAGUAY_LEGAL_CORPUS });
+});
+
+app.get("/api/capabilities", (_req, res) => {
+  const paid = paidModelsEnabled();
+  res.json({
+    paidModelsEnabled: paid,
+    models: {
+      chat: paid
+        ? ["gemini-helium", "gemini-3.5-flash-lite", "gemini-4-carbon"]
+        : ["gemini-helium", "gemini-3.5-flash-lite"],
+      deepResearch: paid,
+      imageGeneration: paid,
+      liveVoice: true,
+      semanticSearch: true,
+    },
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Protected AI Endpoints (Require verified Firebase ID token + Rate Limit)
+// ---------------------------------------------------------------------------
+
 // 1. Multi-turn streaming legal chatbot
-app.post("/api/chat", async (req, res) => {
-  const {
-    messages,
-    role = "general",
-    model = "gemini-helium",
-    useSearch = false,
-  } = req.body ?? {};
-
-  if (!Array.isArray(messages) || messages.length === 0) {
-    res.status(400).json({ error: "Se requiere al menos un mensaje." });
-    return;
-  }
-
-  const chosenModel = isValidModelId(model) ? model : "gemini-helium";
-  const systemInstruction = buildRoleInstruction(String(role));
-
-  // Build stateless multi-turn input steps
-  const inputSteps = messages
-    .slice(-16)
-    .filter((m: any) => m && typeof m.content === "string" && m.content.trim().length > 0)
-    .map((m: any) => {
-      const roleType = m.role === "assistant" ? "model_output" : "user_input";
-      return {
-        type: roleType,
-        content: [{ type: "text", text: m.content.trim() }],
-      };
+app.post("/api/chat", requireAuth, standardAiLimiter, async (req, res) => {
+  const parsed = ChatRequestSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({
+      error: "Los datos de la conversación no son válidos.",
+      code: "VALIDATION_ERROR",
     });
-
-  if (inputSteps.length === 0) {
-    res.status(400).json({ error: "El contenido de los mensajes está vacío." });
     return;
   }
+
+  const { messages, role, model, useSearch } = parsed.data;
+  const chosenModel = isValidModelId(model) ? model : "gemini-helium";
+
+  if (PAID_MODEL_IDS.has(chosenModel) && !paidModelsEnabled()) {
+    sendPaidDisabled(res, `El modelo ${chosenModel}`);
+    return;
+  }
+
+  const systemInstruction = buildRoleInstruction(role);
+  const inputSteps = messages.slice(-16).map((m) => ({
+    type: m.role === "assistant" ? "model_output" : "user_input",
+    content: [{ type: "text", text: m.content }],
+  }));
 
   res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
   res.setHeader("Cache-Control", "no-cache, no-transform");
@@ -186,11 +292,13 @@ app.post("/api/chat", async (req, res) => {
   res.flushHeaders?.();
 
   const sendEvent = (event: string, data: unknown) => {
-    res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+    if (!res.writableEnded) {
+      res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+    }
   };
 
   try {
-    const requestPayload: any = {
+    const requestPayload: Record<string, unknown> = {
       model: chosenModel,
       input: inputSteps,
       system_instruction: systemInstruction,
@@ -208,7 +316,7 @@ app.post("/api/chat", async (req, res) => {
       requestPayload.generation_config = { thinking_level: "minimal" };
     }
 
-    const stream = await ai.interactions.create(requestPayload);
+    const stream = await ai.interactions.create(requestPayload as any);
     const sourcesSeen = new Set<string>();
     const sources: Array<{ url: string; title?: string }> = [];
 
@@ -223,9 +331,11 @@ app.post("/api/chat", async (req, res) => {
         for (const block of event.step.content ?? []) {
           if (block?.type === "text" && Array.isArray(block.annotations)) {
             for (const ann of block.annotations) {
-              if (ann?.type === "url_citation" && ann.url && !sourcesSeen.has(ann.url)) {
-                sourcesSeen.add(ann.url);
-                sources.push({ url: ann.url, title: ann.title });
+              if (ann?.type === "url_citation" && typeof ann.url === "string" && !sourcesSeen.has(ann.url)) {
+                if (ann.url.startsWith("http://") || ann.url.startsWith("https://")) {
+                  sourcesSeen.add(ann.url);
+                  sources.push({ url: ann.url, title: typeof ann.title === "string" ? ann.title : undefined });
+                }
               }
             }
           }
@@ -253,17 +363,21 @@ app.post("/api/chat", async (req, res) => {
 });
 
 // 2. Low-latency quick assistant (gemini-3.5-flash-lite)
-app.post("/api/quick", async (req, res) => {
-  const { prompt, context = "" } = req.body ?? {};
-  if (typeof prompt !== "string" || !prompt.trim()) {
-    res.status(400).json({ error: "Escribe una consulta rápida." });
+app.post("/api/quick", requireAuth, standardAiLimiter, async (req, res) => {
+  const parsed = QuickRequestSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({
+      error: parsed.error.issues[0]?.message || "Consulta rápida inválida.",
+      code: "VALIDATION_ERROR",
+    });
     return;
   }
 
+  const { prompt, context } = parsed.data;
   try {
     const interaction = await ai.interactions.create({
       model: "gemini-3.5-flash-lite",
-      input: context ? `Contexto:\n${context}\n\nConsulta:\n${prompt.trim()}` : prompt.trim(),
+      input: context ? `Contexto:\n${context}\n\nConsulta:\n${prompt}` : prompt,
       system_instruction:
         "Eres un asistente jurídico rápido especializado en derecho paraguayo. Responde en español conciso, directo y preciso, citando artículos relevantes cuando corresponda.",
       generation_config: { thinking_level: "minimal" },
@@ -279,248 +393,238 @@ app.post("/api/quick", async (req, res) => {
   }
 });
 
-// 3. Document & file analysis (PDF, DOCX, XLSX, PPTX, TXT/CSV)
-app.post("/api/documents/analyze", upload.single("file"), async (req, res) => {
-  const file = req.file;
-  const customPrompt = typeof req.body?.prompt === "string" ? req.body.prompt.trim() : "";
+// 3. Document & file analysis (PDF, DOCX, XLSX via ExcelJS, PPTX with zip guard, TXT/CSV)
+app.post(
+  "/api/documents/analyze",
+  requireAuth,
+  heavyAiLimiter,
+  upload.single("file"),
+  async (req, res) => {
+    const file = req.file;
+    const customPrompt =
+      typeof req.body?.prompt === "string" ? req.body.prompt.trim().slice(0, 2000) : "";
 
-  if (!file) {
-    res.status(400).json({ error: "Adjunta un archivo PDF, DOCX, XLSX, PPTX o TXT." });
-    return;
-  }
-
-  const ext = path.extname(file.originalname || "").toLowerCase();
-  const allowedExts = new Set([".pdf", ".docx", ".xlsx", ".pptx", ".txt", ".csv"]);
-  if (!allowedExts.has(ext)) {
-    res.status(400).json({
-      error: "Formato no compatible. Sube archivos .pdf, .docx, .xlsx, .pptx, .txt o .csv.",
-    });
-    return;
-  }
-
-  const mimeMap: Record<string, string> = {
-    ".pdf": "application/pdf",
-    ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-    ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-    ".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-    ".txt": "text/plain",
-    ".csv": "text/csv",
-  };
-  const standardMime = mimeMap[ext] || file.mimetype || "application/octet-stream";
-
-  try {
-    let extractedText = "";
-    const inputBlocks: any[] = [];
-
-    if (ext === ".pdf") {
-      // Pass PDF natively via inlineData with standard MIME type
-      inputBlocks.push({
-        type: "document",
-        mime_type: "application/pdf",
-        data: file.buffer.toString("base64"),
-      });
-    } else {
-      // Parse Office / text files reliably server-side to guarantee clean extraction across all MIME types
-      extractedText = await extractTextFromOfficeFile(file.buffer, ext, standardMime);
-      if (!extractedText.trim()) {
-        res.status(400).json({
-          error:
-            "No se pudo extraer texto legible del archivo. Verifica que no esté protegido con contraseña o vacío.",
-        });
-        return;
-      }
-      inputBlocks.push({
-        type: "text",
-        text: `Archivo adjunto: ${file.originalname} (MIME: ${standardMime})\n\nContenido extraído:\n${extractedText}`,
-      });
-    }
-
-    const analysisInstruction =
-      `Analiza rigurosamente este documento bajo el derecho paraguayo.\n` +
-      (customPrompt ? `Enfoque solicitado por el usuario: ${customPrompt}\n` : "") +
-      `Extrae toda la información clave en el formato JSON solicitado. No inventes datos que no figuren en el documento; si un campo no aparece, deja un arreglo vacío o indica "No especificado en el documento".`;
-
-    inputBlocks.push({ type: "text", text: analysisInstruction });
-
-    const interaction = await ai.interactions.create({
-      model: "gemini-helium",
-      input: inputBlocks,
-      system_instruction:
-        "Eres un abogado paraguayo senior especialista en auditoría contractual, revisión de expedientes judiciales y compliance normativo. Responde exclusivamente en español.",
-      store: false,
-      response_format: {
-        type: "text",
-        mime_type: "application/json",
-        schema: {
-          type: "object",
-          properties: {
-            titulo: { type: "string", description: "Título descriptivo del documento" },
-            tipoDocumento: {
-              type: "string",
-              description: "Tipo jurídico (ej. Contrato de locación, Demanda civil, Dictamen, Planilla laboral, etc.)",
-            },
-            resumenEjecutivo: {
-              type: "string",
-              description: "Resumen ejecutivo claro y completo en 2 a 4 párrafos cortos",
-            },
-            partes: {
-              type: "array",
-              items: { type: "string" },
-              description: "Partes, personas físicas o jurídicas, juzgados u organismos mencionados",
-            },
-            fechasClave: {
-              type: "array",
-              items: {
-                type: "object",
-                properties: {
-                  fecha: { type: "string" },
-                  descripcion: { type: "string" },
-                },
-                required: ["fecha", "descripcion"],
-              },
-            },
-            montosYPlazos: {
-              type: "array",
-              items: { type: "string" },
-              description: "Montos en guaraníes/dólares, penalidades, tasas o plazos relevantes",
-            },
-            riesgosDetectados: {
-              type: "array",
-              items: {
-                type: "object",
-                properties: {
-                  nivel: { type: "string", description: "Alto, Medio o Bajo" },
-                  clausula: { type: "string" },
-                  detalle: { type: "string" },
-                },
-                required: ["nivel", "clausula", "detalle"],
-              },
-            },
-            normasAplicables: {
-              type: "array",
-              items: { type: "string" },
-              description: "Leyes, códigos y artículos del derecho paraguayo citados o aplicables",
-            },
-            recomendaciones: {
-              type: "array",
-              items: { type: "string" },
-              description: "Pasos concretos recomendados al abogado o cliente",
-            },
-          },
-          required: [
-            "titulo",
-            "tipoDocumento",
-            "resumenEjecutivo",
-            "partes",
-            "fechasClave",
-            "montosYPlazos",
-            "riesgosDetectados",
-            "normasAplicables",
-            "recomendaciones",
-          ],
-        },
-      },
-    });
-
-    const jsonText = (interaction.output_text || extractFullOutputText(interaction)).trim();
-    let analysis: any;
-    try {
-      analysis = JSON.parse(jsonText);
-    } catch {
-      res.status(502).json({ error: "No se pudo estructurar la respuesta del análisis." });
+    if (!file) {
+      res.status(400).json({ error: "Adjunta un archivo PDF, DOCX, XLSX, PPTX o TXT." });
       return;
     }
 
-    res.json({
-      fileName: file.originalname,
-      mimeType: standardMime,
-      sizeBytes: file.size,
-      analysis,
-      extractedTextPreview: extractedText ? extractedText.slice(0, 12000) : "",
-    });
-  } catch (err) {
-    const formatted = formatGeminiError(err);
-    res.status(formatted.status).json({ error: formatted.message, code: formatted.code });
-  }
-});
+    const validation = validateDocumentFile(file.originalname, file.mimetype, file.buffer);
+    if (!validation.ok) {
+      res.status(400).json({ error: validation.error, code: "INVALID_FILE" });
+      return;
+    }
 
-// Follow-up grounded question about an uploaded document
-app.post("/api/documents/ask", upload.single("file"), async (req, res) => {
-  const file = req.file;
-  const question = typeof req.body?.question === "string" ? req.body.question.trim() : "";
-  const contextText = typeof req.body?.contextText === "string" ? req.body.contextText.trim() : "";
+    try {
+      let extractedText = "";
+      const inputBlocks: any[] = [];
 
-  if (!question) {
-    res.status(400).json({ error: "Escribe una pregunta sobre el documento." });
-    return;
-  }
-
-  try {
-    const inputBlocks: any[] = [];
-    if (file) {
-      const ext = path.extname(file.originalname || "").toLowerCase();
-      if (ext === ".pdf") {
+      if (validation.ext === ".pdf") {
         inputBlocks.push({
           type: "document",
           mime_type: "application/pdf",
           data: file.buffer.toString("base64"),
         });
       } else {
-        const text = await extractTextFromOfficeFile(file.buffer, ext, file.mimetype);
+        extractedText = await extractTextFromOfficeFile(file.buffer, validation.ext);
+        if (!extractedText.trim()) {
+          res.status(400).json({
+            error:
+              "No se pudo extraer texto legible del archivo. Verifica que no esté protegido con contraseña o vacío.",
+          });
+          return;
+        }
         inputBlocks.push({
           type: "text",
-          text: `Contenido del documento (${file.originalname}):\n${text}`,
+          text: `Archivo adjunto: ${validation.safeName} (MIME: ${validation.standardMime})\n\nContenido extraído:\n${extractedText}`,
         });
       }
-    } else if (contextText) {
-      inputBlocks.push({
-        type: "text",
-        text: `Contexto del documento analizado:\n${contextText}`,
+
+      const analysisInstruction =
+        `Analiza rigurosamente este documento bajo el derecho paraguayo.\n` +
+        (customPrompt ? `Enfoque solicitado por el usuario: ${customPrompt}\n` : "") +
+        `Extrae toda la información clave en el formato JSON solicitado. No inventes datos que no figuren en el documento; si un campo no aparece, deja un arreglo vacío o indica "No especificado en el documento".`;
+
+      inputBlocks.push({ type: "text", text: analysisInstruction });
+
+      const interaction = await ai.interactions.create({
+        model: "gemini-helium",
+        input: inputBlocks,
+        system_instruction:
+          "Eres un abogado paraguayo senior especialista en auditoría contractual, revisión de expedientes judiciales y compliance normativo. Responde exclusivamente en español.",
+        store: false,
+        response_format: {
+          type: "text",
+          mime_type: "application/json",
+          schema: {
+            type: "object",
+            properties: {
+              titulo: { type: "string" },
+              tipoDocumento: { type: "string" },
+              resumenEjecutivo: { type: "string" },
+              partes: { type: "array", items: { type: "string" } },
+              fechasClave: {
+                type: "array",
+                items: {
+                  type: "object",
+                  properties: {
+                    fecha: { type: "string" },
+                    descripcion: { type: "string" },
+                  },
+                  required: ["fecha", "descripcion"],
+                },
+              },
+              montosYPlazos: { type: "array", items: { type: "string" } },
+              riesgosDetectados: {
+                type: "array",
+                items: {
+                  type: "object",
+                  properties: {
+                    nivel: { type: "string" },
+                    clausula: { type: "string" },
+                    detalle: { type: "string" },
+                  },
+                  required: ["nivel", "clausula", "detalle"],
+                },
+              },
+              normasAplicables: { type: "array", items: { type: "string" } },
+              recomendaciones: { type: "array", items: { type: "string" } },
+            },
+            required: [
+              "titulo",
+              "tipoDocumento",
+              "resumenEjecutivo",
+              "partes",
+              "fechasClave",
+              "montosYPlazos",
+              "riesgosDetectados",
+              "normasAplicables",
+              "recomendaciones",
+            ],
+          },
+        },
       });
-    } else {
-      res.status(400).json({ error: "No hay un documento cargado para responder." });
+
+      const jsonText = (interaction.output_text || extractFullOutputText(interaction)).trim();
+      let analysis: any;
+      try {
+        analysis = JSON.parse(jsonText);
+      } catch {
+        res.status(502).json({ error: "No se pudo estructurar la respuesta del análisis." });
+        return;
+      }
+
+      res.json({
+        fileName: validation.safeName,
+        mimeType: validation.standardMime,
+        sizeBytes: file.size,
+        analysis,
+        extractedTextPreview: extractedText ? extractedText.slice(0, 12000) : "",
+      });
+    } catch (err: any) {
+      if (
+        typeof err?.message === "string" &&
+        (err.message.includes("comprimido") || err.message.includes("OOXML"))
+      ) {
+        res.status(400).json({ error: err.message, code: "UNSAFE_ARCHIVE" });
+        return;
+      }
+      const formatted = formatGeminiError(err);
+      res.status(formatted.status).json({ error: formatted.message, code: formatted.code });
+    }
+  }
+);
+
+// Follow-up grounded question about an uploaded document (strict file & type validation)
+app.post(
+  "/api/documents/ask",
+  requireAuth,
+  standardAiLimiter,
+  upload.single("file"),
+  async (req, res) => {
+    const file = req.file;
+    const question =
+      typeof req.body?.question === "string" ? req.body.question.trim().slice(0, 2000) : "";
+    const contextText =
+      typeof req.body?.contextText === "string" ? req.body.contextText.trim().slice(0, 30000) : "";
+
+    if (!question) {
+      res.status(400).json({ error: "Escribe una pregunta sobre el documento." });
       return;
     }
 
-    inputBlocks.push({
-      type: "text",
-      text: `Responde de forma fundamentada y estrictamente basada en el documento adjunto. Si la respuesta no surge del documento, acláralo.\n\nPregunta: ${question}`,
-    });
+    try {
+      const inputBlocks: any[] = [];
+      if (file) {
+        const validation = validateDocumentFile(file.originalname, file.mimetype, file.buffer);
+        if (!validation.ok) {
+          res.status(400).json({ error: validation.error, code: "INVALID_FILE" });
+          return;
+        }
+        if (validation.ext === ".pdf") {
+          inputBlocks.push({
+            type: "document",
+            mime_type: "application/pdf",
+            data: file.buffer.toString("base64"),
+          });
+        } else {
+          const text = await extractTextFromOfficeFile(file.buffer, validation.ext);
+          if (!text.trim()) {
+            res.status(400).json({ error: "No se pudo extraer texto legible del archivo." });
+            return;
+          }
+          inputBlocks.push({
+            type: "text",
+            text: `Contenido del documento (${validation.safeName}):\n${text}`,
+          });
+        }
+      } else if (contextText) {
+        inputBlocks.push({
+          type: "text",
+          text: `Contexto del documento analizado:\n${contextText}`,
+        });
+      } else {
+        res.status(400).json({ error: "No hay un documento cargado para responder." });
+        return;
+      }
 
-    const interaction = await ai.interactions.create({
-      model: "gemini-helium",
-      input: inputBlocks,
-      system_instruction:
-        "Eres un analista jurídico paraguayo. Responde en español claro citando cláusulas, párrafos o páginas cuando estén visibles.",
-      store: false,
-    });
+      inputBlocks.push({
+        type: "text",
+        text: `Responde de forma fundamentada y estrictamente basada en el documento adjunto. Si la respuesta no surge del documento, acláralo.\n\nPregunta: ${question}`,
+      });
 
-    res.json({ answer: extractFullOutputText(interaction) });
-  } catch (err) {
-    const formatted = formatGeminiError(err);
-    res.status(formatted.status).json({ error: formatted.message, code: formatted.code });
+      const interaction = await ai.interactions.create({
+        model: "gemini-helium",
+        input: inputBlocks,
+        system_instruction:
+          "Eres un analista jurídico paraguayo. Responde en español claro citando cláusulas, párrafos o páginas cuando estén visibles.",
+        store: false,
+      });
+
+      res.json({ answer: extractFullOutputText(interaction) });
+    } catch (err: any) {
+      if (typeof err?.message === "string" && err.message.includes("comprimido")) {
+        res.status(400).json({ error: err.message, code: "UNSAFE_ARCHIVE" });
+        return;
+      }
+      const formatted = formatGeminiError(err);
+      res.status(formatted.status).json({ error: formatted.message, code: formatted.code });
+    }
   }
-});
+);
 
-// 4. Legal document drafting
-app.post("/api/drafts/generate", async (req, res) => {
-  const {
-    docType = "contrato_alquiler",
-    title = "",
-    city = "Asunción",
-    parties = "",
-    facts = "",
-    terms = "",
-    fastMode = false,
-  } = req.body ?? {};
-
-  if (!parties.trim() && !facts.trim() && !terms.trim()) {
+// 4. Legal document drafting (strict Zod validation)
+app.post("/api/drafts/generate", requireAuth, heavyAiLimiter, async (req, res) => {
+  const parsed = DraftRequestSchema.safeParse(req.body);
+  if (!parsed.success) {
     res.status(400).json({
-      error: "Completa al menos los datos de las partes, hechos o cláusulas principales.",
+      error: parsed.error.issues[0]?.message || "Los datos para redactar el borrador no son válidos.",
+      code: "VALIDATION_ERROR",
     });
     return;
   }
 
+  const { docType, title, city, parties, facts, terms, fastMode } = parsed.data;
   const prompt = [
     `Redacta un borrador formal completo conforme a la práctica forense y notarial de la República del Paraguay.`,
     `Tipo de documento: ${docType}`,
@@ -556,26 +660,34 @@ app.post("/api/drafts/generate", async (req, res) => {
   }
 });
 
-// 5A. Web-grounded legal research (gemini-helium + google_search)
-app.post("/api/research/web", async (req, res) => {
-  const { query, focus = "legislacion" } = req.body ?? {};
-  if (typeof query !== "string" || !query.trim()) {
-    res.status(400).json({ error: "Escribe el tema o norma a investigar." });
+// 5A. Web-grounded legal research
+app.post("/api/research/web", requireAuth, researchLimiter, async (req, res) => {
+  const parsed = WebResearchRequestSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({
+      error: parsed.error.issues[0]?.message || "Tema de investigación inválido.",
+      code: "VALIDATION_ERROR",
+    });
     return;
   }
 
+  const { query, focus } = parsed.data;
   const focusInstructions: Record<string, string> = {
-    legislacion: "Prioriza leyes vigentes, decretos reglamentarios y proyectos legislativos en Paraguay (bacn.gov.py, silpy.congreso.gov.py, gacetaoficial.gov.py).",
-    jurisprudencia: "Prioriza acordadas, resoluciones y fallos de la Corte Suprema de Justicia (csj.gov.py) y tribunales de apelación del Paraguay.",
-    tributario: "Prioriza resoluciones generales, consultas vinculantes y normativa de la DNIT (dnit.gov.py) y Ley 6380/19.",
-    general: "Consulta fuentes oficiales paraguayas (BACN, CSJ, Gaceta Oficial, DNIT, DNCP, MTESS, BCP, SEDECO) y doctrina relevante.",
+    legislacion:
+      "Prioriza leyes vigentes, decretos reglamentarios y proyectos legislativos en Paraguay (bacn.gov.py, silpy.congreso.gov.py, gacetaoficial.gov.py).",
+    jurisprudencia:
+      "Prioriza acordadas, resoluciones y fallos de la Corte Suprema de Justicia (csj.gov.py) y tribunales de apelación del Paraguay.",
+    tributario:
+      "Prioriza resoluciones generales, consultas vinculantes y normativa de la DNIT (dnit.gov.py) y Ley 6380/19.",
+    general:
+      "Consulta fuentes oficiales paraguayas (BACN, CSJ, Gaceta Oficial, DNIT, DNCP, MTESS, BCP, SEDECO) y doctrina relevante.",
   };
 
   try {
     const interaction = await ai.interactions.create({
       model: "gemini-helium",
       input:
-        `Realiza una investigación jurídica exhaustiva y actualizada sobre el siguiente tema en Paraguay:\n\n"${query.trim()}"\n\n` +
+        `Realiza una investigación jurídica exhaustiva y actualizada sobre el siguiente tema en Paraguay:\n\n"${query}"\n\n` +
         `${focusInstructions[focus] ?? focusInstructions.general}\n\n` +
         `Estructura el informe en:\n` +
         `1. Resumen Ejecutivo\n` +
@@ -601,22 +713,40 @@ app.post("/api/research/web", async (req, res) => {
   }
 });
 
-// 5B. Autonomous Deep Research Agent (deep-research-preview-04-2026)
-app.post("/api/research/deep", async (req, res) => {
-  const { prompt, collaborativePlanning = false, previousInteractionId, approvePlan = false } =
-    req.body ?? {};
+// 5B. Autonomous Deep Research Agent (owner-bound & gated when paid models disabled)
+app.post("/api/research/deep", requireAuth, researchLimiter, async (req, res) => {
+  if (!paidModelsEnabled()) {
+    sendPaidDisabled(res, "La investigación profunda autónoma (deep-research-preview-04-2026)");
+    return;
+  }
 
-  if (typeof prompt !== "string" || !prompt.trim()) {
-    res.status(400).json({ error: "Escribe el tema de investigación profunda." });
+  const parsed = DeepResearchRequestSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({
+      error: parsed.error.issues[0]?.message || "Solicitud de investigación profunda inválida.",
+      code: "VALIDATION_ERROR",
+    });
+    return;
+  }
+
+  const authUser = req.authUser!;
+  const { prompt, collaborativePlanning, previousInteractionId, approvePlan } = parsed.data;
+
+  // Verify ownership if continuing a previous interaction
+  if (previousInteractionId && !verifyResearchOwner(previousInteractionId, authUser.uid, authUser.orgId)) {
+    res.status(403).json({
+      error: "No tienes permiso para continuar esta investigación.",
+      code: "RESEARCH_FORBIDDEN",
+    });
     return;
   }
 
   try {
-    const payload: any = {
+    const payload: Record<string, unknown> = {
       agent: "deep-research-preview-04-2026",
       input: approvePlan
         ? `El plan es correcto. Ejecuta la investigación exhaustiva en fuentes oficiales de Paraguay y entrega el informe final con citas.`
-        : `${prompt.trim()}\n\nEnfoque obligatorio: Derecho de la República del Paraguay, citando fuentes oficiales (BACN, CSJ, Gaceta Oficial, DNIT, DNCP, MTESS). Estructura con Resumen Ejecutivo, Marco Legal, Jurisprudencia y Conclusiones.`,
+        : `${prompt}\n\nEnfoque obligatorio: Derecho de la República del Paraguay, citando fuentes oficiales (BACN, CSJ, Gaceta Oficial, DNIT, DNCP, MTESS). Estructura con Resumen Ejecutivo, Marco Legal, Jurisprudencia y Conclusiones.`,
       background: true,
       agent_config: {
         type: "deep-research",
@@ -624,11 +754,14 @@ app.post("/api/research/deep", async (req, res) => {
         collaborative_planning: Boolean(collaborativePlanning && !approvePlan),
       },
     };
-    if (previousInteractionId && typeof previousInteractionId === "string") {
+    if (previousInteractionId) {
       payload.previous_interaction_id = previousInteractionId;
     }
 
-    const interaction = await ai.interactions.create(payload);
+    const interaction = await ai.interactions.create(payload as any);
+    if (interaction.id) {
+      registerResearchOwner(interaction.id, authUser.uid, authUser.orgId);
+    }
     res.json({
       interactionId: interaction.id,
       status: interaction.status,
@@ -639,10 +772,24 @@ app.post("/api/research/deep", async (req, res) => {
   }
 });
 
-app.get("/api/research/deep/:id", async (req, res) => {
+app.get("/api/research/deep/:id", requireAuth, standardAiLimiter, async (req, res) => {
+  if (!paidModelsEnabled()) {
+    sendPaidDisabled(res, "La investigación profunda autónoma (deep-research-preview-04-2026)");
+    return;
+  }
+
   const id = req.params.id;
   if (!id || !/^[a-zA-Z0-9_-]{4,160}$/.test(id)) {
     res.status(400).json({ error: "ID de investigación inválido." });
+    return;
+  }
+
+  const authUser = req.authUser!;
+  if (!verifyResearchOwner(id, authUser.uid, authUser.orgId)) {
+    res.status(403).json({
+      error: "No tienes autorización para consultar este informe de investigación.",
+      code: "RESEARCH_FORBIDDEN",
+    });
     return;
   }
 
@@ -665,7 +812,7 @@ app.get("/api/research/deep/:id", async (req, res) => {
       thoughts,
       searchQueries: searchQueries.slice(-12),
       sources: extractSources(interaction),
-      error: interaction.error ? String(interaction.error) : undefined,
+      error: interaction.error ? "La investigación finalizó con error." : undefined,
     });
   } catch (err) {
     const formatted = formatGeminiError(err);
@@ -674,156 +821,169 @@ app.get("/api/research/deep/:id", async (req, res) => {
 });
 
 // 6. Smart semantic & multimodal search (gemini-embedding-2)
-app.post("/api/search/semantic", upload.single("media"), async (req, res) => {
-  const query = typeof req.body?.query === "string" ? req.body.query.trim() : "";
-  const mediaFile = req.file;
-  let customDocs: Array<{
-    id: string;
-    title: string;
-    area?: string;
-    citation?: string;
-    summary: string;
-  }> = [];
+app.post(
+  "/api/search/semantic",
+  requireAuth,
+  heavyAiLimiter,
+  upload.single("media"),
+  async (req, res) => {
+    const query =
+      typeof req.body?.query === "string" ? req.body.query.trim().slice(0, 2000) : "";
+    const mediaFile = req.file;
+    let customDocs: Array<{
+      id?: string;
+      title: string;
+      area?: string;
+      citation?: string;
+      summary: string;
+    }> = [];
 
-  if (typeof req.body?.customDocs === "string" && req.body.customDocs.trim()) {
-    try {
-      const parsed = JSON.parse(req.body.customDocs);
-      if (Array.isArray(parsed)) {
-        customDocs = parsed
-          .filter((d) => d && typeof d.title === "string" && typeof d.summary === "string")
-          .slice(0, 30);
+    if (typeof req.body?.customDocs === "string" && req.body.customDocs.trim()) {
+      try {
+        const parsedRaw = JSON.parse(req.body.customDocs);
+        if (Array.isArray(parsedRaw)) {
+          customDocs = parsedRaw
+            .slice(0, 30)
+            .map((d) => CustomDocSchema.safeParse(d))
+            .filter((r) => r.success)
+            .map((r) => r.data);
+        }
+      } catch {
+        // Ignore malformed custom docs payload
       }
-    } catch {
-      // Ignore malformed custom docs payload
-    }
-  }
-
-  if (!query && !mediaFile) {
-    res.status(400).json({ error: "Escribe una consulta o adjunta una imagen/audio para buscar." });
-    return;
-  }
-
-  try {
-    const queryContents: any[] = [];
-    if (query) {
-      queryContents.push(query);
-    }
-    if (mediaFile) {
-      const mime = mediaFile.mimetype || "image/png";
-      if (
-        !mime.startsWith("image/") &&
-        !mime.startsWith("audio/") &&
-        !mime.startsWith("video/")
-      ) {
-        res.status(400).json({
-          error: "El archivo multimodal debe ser una imagen, audio o video corto.",
-        });
-        return;
-      }
-      queryContents.push({
-        inlineData: {
-          data: mediaFile.buffer.toString("base64"),
-          mimeType: mime,
-        },
-      });
     }
 
-    const [queryRes, corpusVectors] = await Promise.all([
-      ai.models.embedContent({
-        model: "gemini-embedding-2",
-        contents: queryContents,
-      }),
-      getCorpusEmbeddings(),
-    ]);
-
-    const qVectors = queryRes.embeddings ?? [];
-    if (qVectors.length === 0 || !qVectors[0]?.values) {
-      res.status(502).json({ error: "No se pudo generar el vector de búsqueda." });
+    if (!query && !mediaFile) {
+      res.status(400).json({ error: "Escribe una consulta o adjunta una imagen/audio para buscar." });
       return;
     }
 
-    // If both text and media were supplied, average their embedding vectors
-    const dim = qVectors[0].values.length;
-    const queryVec = new Array<number>(dim).fill(0);
-    for (const emb of qVectors) {
-      const vals = emb.values ?? [];
-      for (let i = 0; i < dim; i++) {
-        queryVec[i] += (vals[i] ?? 0) / qVectors.length;
+    try {
+      const queryContents: any[] = [];
+      if (query) {
+        queryContents.push(query);
       }
-    }
+      if (mediaFile) {
+        const mime = (mediaFile.mimetype || "").split(";")[0].trim().toLowerCase();
+        if (
+          (!mime.startsWith("image/") &&
+            !mime.startsWith("audio/") &&
+            !mime.startsWith("video/")) ||
+          !isAllowedMediaMagic(mediaFile.buffer, mime)
+        ) {
+          res.status(400).json({
+            error: "El archivo multimodal debe ser una imagen, audio o video válido.",
+            code: "INVALID_MEDIA",
+          });
+          return;
+        }
+        queryContents.push({
+          inlineData: {
+            data: mediaFile.buffer.toString("base64"),
+            mimeType: mime,
+          },
+        });
+      }
 
-    const corpusResults = PARAGUAY_LEGAL_CORPUS.map((item, idx) => {
-      const vec = corpusVectors[idx]?.vector ?? [];
-      const score = cosineSimilarity(queryVec, vec);
-      return {
-        ...item,
-        isCustom: false,
-        score,
-      };
-    });
+      const [queryRes, corpusVectors] = await Promise.all([
+        ai.models.embedContent({
+          model: "gemini-embedding-2",
+          contents: queryContents,
+        }),
+        getCorpusEmbeddings(),
+      ]);
 
-    let customResults: Array<any> = [];
-    if (customDocs.length > 0) {
-      const customEmbRes = await ai.models.embedContent({
-        model: "gemini-embedding-2",
-        contents: customDocs.map((d) => `${d.title}. ${d.citation ?? ""}. ${d.summary}`),
-      });
-      const customEmbeddings = customEmbRes.embeddings ?? [];
-      customResults = customDocs.map((doc, idx) => {
-        const vec = Array.from(customEmbeddings[idx]?.values ?? []);
+      const qVectors = queryRes.embeddings ?? [];
+      if (qVectors.length === 0 || !qVectors[0]?.values) {
+        res.status(502).json({ error: "No se pudo generar el vector de búsqueda." });
+        return;
+      }
+
+      const dim = qVectors[0].values.length;
+      const queryVec = new Array<number>(dim).fill(0);
+      for (const emb of qVectors) {
+        const vals = emb.values ?? [];
+        for (let i = 0; i < dim; i++) {
+          queryVec[i] += (vals[i] ?? 0) / qVectors.length;
+        }
+      }
+
+      const corpusResults = PARAGUAY_LEGAL_CORPUS.map((item, idx) => {
+        const vec = corpusVectors[idx]?.vector ?? [];
         return {
-          id: doc.id || `custom-${idx}`,
-          title: doc.title,
-          citation: doc.citation || "Documento propio",
-          area: doc.area || "Expediente",
-          year: new Date().getFullYear().toString(),
-          summary: doc.summary,
-          sourceLabel: "Tu biblioteca",
-          sourceUrl: "",
-          isCustom: true,
+          ...item,
+          isCustom: false,
           score: cosineSimilarity(queryVec, vec),
         };
       });
+
+      let customResults: Array<any> = [];
+      if (customDocs.length > 0) {
+        const customEmbRes = await ai.models.embedContent({
+          model: "gemini-embedding-2",
+          contents: customDocs.map((d) => `${d.title}. ${d.citation ?? ""}. ${d.summary}`),
+        });
+        const customEmbeddings = customEmbRes.embeddings ?? [];
+        customResults = customDocs.map((doc, idx) => {
+          const vec = Array.from(customEmbeddings[idx]?.values ?? []);
+          return {
+            id: doc.id || `custom-${idx}`,
+            title: doc.title,
+            citation: doc.citation || "Documento propio",
+            area: doc.area || "Expediente",
+            year: new Date().getFullYear().toString(),
+            summary: doc.summary,
+            sourceLabel: "Tu biblioteca",
+            sourceUrl: "",
+            isCustom: true,
+            score: cosineSimilarity(queryVec, vec),
+          };
+        });
+      }
+
+      const ranked = [...corpusResults, ...customResults]
+        .sort((a, b) => b.score - a.score)
+        .slice(0, 12);
+
+      res.json({
+        model: "gemini-embedding-2",
+        dimensions: dim,
+        results: ranked,
+      });
+    } catch (err) {
+      const formatted = formatGeminiError(err);
+      res.status(formatted.status).json({ error: formatted.message, code: formatted.code });
     }
-
-    const ranked = [...corpusResults, ...customResults]
-      .sort((a, b) => b.score - a.score)
-      .slice(0, 12);
-
-    res.json({
-      model: "gemini-embedding-2",
-      dimensions: dim,
-      results: ranked,
-    });
-  } catch (err) {
-    const formatted = formatGeminiError(err);
-    res.status(formatted.status).json({ error: formatted.message, code: formatted.code });
   }
-});
+);
 
-// 7. High-quality legal image & diagram generation (gemini-nano-banana-3)
-app.post("/api/images/generate", async (req, res) => {
-  const { prompt, imageSize = "1K", aspectRatio = "16:9" } = req.body ?? {};
-  if (typeof prompt !== "string" || !prompt.trim()) {
-    res.status(400).json({ error: "Describe el diagrama o imagen legal que deseas generar." });
+// 7. Legal image & diagram generation (gated when paid models disabled)
+app.post("/api/images/generate", requireAuth, heavyAiLimiter, async (req, res) => {
+  if (!paidModelsEnabled()) {
+    sendPaidDisabled(res, "El Estudio Visual Legal (gemini-nano-banana-3)");
     return;
   }
 
-  const allowedSizes = new Set(["1K", "2K", "4K"]);
-  const allowedRatios = new Set(["1:1", "4:3", "3:4", "16:9", "9:16", "3:2", "2:3"]);
-  const safeSize = allowedSizes.has(imageSize) ? imageSize : "1K";
-  const safeRatio = allowedRatios.has(aspectRatio) ? aspectRatio : "16:9";
+  const parsed = ImageRequestSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({
+      error: parsed.error.issues[0]?.message || "Descripción de imagen inválida.",
+      code: "VALIDATION_ERROR",
+    });
+    return;
+  }
 
+  const { prompt, imageSize, aspectRatio } = parsed.data;
   try {
     const interaction = await ai.interactions.create({
       model: "gemini-nano-banana-3",
       input:
-        `${prompt.trim()}\n` +
+        `${prompt}\n` +
         `Estilo visual: editorial jurídico profesional, paleta limpia azul marino profundo (#162B4D), piedra clara (#F6F7F9) y acento borgoña discreto (#9E1B32), tipografía legible y composición ordenada.`,
       response_format: {
         type: "image",
-        aspect_ratio: safeRatio,
-        image_size: safeSize,
+        aspect_ratio: aspectRatio,
+        image_size: imageSize,
       },
       store: false,
     });
@@ -838,8 +998,8 @@ app.post("/api/images/generate", async (req, res) => {
 
     res.json({
       imageUrl: `data:${img.mime_type || "image/png"};base64,${img.data}`,
-      imageSize: safeSize,
-      aspectRatio: safeRatio,
+      imageSize,
+      aspectRatio,
       model: "gemini-nano-banana-3",
     });
   } catch (err) {
@@ -848,163 +1008,328 @@ app.post("/api/images/generate", async (req, res) => {
   }
 });
 
-// Corpus metadata listing for UI preview
-app.get("/api/corpus", (_req, res) => {
-  res.json({ items: PARAGUAY_LEGAL_CORPUS });
+// ---------------------------------------------------------------------------
+// Global JSON Error Handler (Multer, malformed JSON, Zod, unexpected errors)
+// ---------------------------------------------------------------------------
+app.use("/api", (err: any, _req: Request, res: Response, _next: NextFunction) => {
+  if (err instanceof multer.MulterError) {
+    const msg =
+      err.code === "LIMIT_FILE_SIZE"
+        ? "El archivo supera el tamaño máximo permitido (20 MB)."
+        : "Error al procesar el archivo adjunto.";
+    res.status(400).json({ error: msg, code: err.code });
+    return;
+  }
+  if (err instanceof SyntaxError && "body" in err) {
+    res.status(400).json({ error: "Formato JSON inválido en la solicitud.", code: "BAD_JSON" });
+    return;
+  }
+  if (err instanceof z.ZodError) {
+    res.status(400).json({ error: "Datos de entrada inválidos.", code: "VALIDATION_ERROR" });
+    return;
+  }
+  console.error("[API Unhandled Error]", err?.message || err);
+  res.status(500).json({
+    error: "Error interno del servidor.",
+    code: "INTERNAL_ERROR",
+  });
 });
 
-// Create HTTP server & attach WebSocket bridges for Live API
+// ---------------------------------------------------------------------------
+// Hardened WebSocket Bridges (First-frame Firebase ID token auth + limits)
+// ---------------------------------------------------------------------------
 const server = http.createServer(app);
-const wss = new WebSocketServer({ noServer: true });
+const wss = new WebSocketServer({
+  noServer: true,
+  maxPayload: 256 * 1024, // 256 KB max per frame
+});
+
+const MAX_WS_PER_IP = 5;
+const MAX_WS_PER_USER = 2;
+const WS_AUTH_TIMEOUT_MS = 5000;
+const WS_MAX_DURATION_MS = 15 * 60 * 1000;
+const WS_MAX_MESSAGES_PER_SESSION = 6000;
+
+const activeWsByIp = new Map<string, number>();
+const activeWsByUser = new Map<string, number>();
+
+function incCount(map: Map<string, number>, key: string): void {
+  map.set(key, (map.get(key) ?? 0) + 1);
+}
+function decCount(map: Map<string, number>, key: string): void {
+  const next = (map.get(key) ?? 1) - 1;
+  if (next <= 0) map.delete(key);
+  else map.set(key, next);
+}
 
 server.on("upgrade", (request, socket, head) => {
   const url = new URL(request.url || "/", `http://${request.headers.host || "localhost"}`);
-  if (url.pathname === "/ws/live" || url.pathname === "/ws/translate") {
-    wss.handleUpgrade(request, socket, head, (ws) => {
-      wss.emit("connection", ws, request, url);
-    });
-  } else {
+  if (url.pathname !== "/ws/live" && url.pathname !== "/ws/translate") {
+    socket.write("HTTP/1.1 404 Not Found\r\n\r\n");
     socket.destroy();
+    return;
   }
+
+  // Require valid browser Origin on WebSocket upgrades
+  if (!request.headers.origin || !isAllowedOrigin(request)) {
+    socket.write("HTTP/1.1 403 Forbidden\r\n\r\n");
+    socket.destroy();
+    return;
+  }
+
+  const ip = getClientIp(request);
+  if ((activeWsByIp.get(ip) ?? 0) >= MAX_WS_PER_IP) {
+    socket.write("HTTP/1.1 429 Too Many Requests\r\n\r\n");
+    socket.destroy();
+    return;
+  }
+
+  const wsLimit = checkSlidingLimit(`ws_upgrade:ip:${ip}`, 20, 60 * 1000);
+  if (!wsLimit.allowed) {
+    socket.write("HTTP/1.1 429 Too Many Requests\r\n\r\n");
+    socket.destroy();
+    return;
+  }
+
+  wss.handleUpgrade(request, socket, head, (ws) => {
+    wss.emit("connection", ws, request, url);
+  });
 });
 
-wss.on("connection", async (clientWs: WebSocket, _req: http.IncomingMessage, url: URL) => {
+wss.on("connection", (clientWs: WebSocket, req: http.IncomingMessage, url: URL) => {
   const isTranslate = url.pathname === "/ws/translate";
+  const ip = getClientIp(req);
+  incCount(activeWsByIp, ip);
+
+  let session: any = null;
+  let closed = false;
+  let authUser: AuthenticatedUser | null = null;
+  let messageCount = 0;
+
   const safeSend = (payload: unknown) => {
-    if (clientWs.readyState === WebSocket.OPEN) {
+    if (!closed && clientWs.readyState === WebSocket.OPEN) {
       clientWs.send(JSON.stringify(payload));
     }
   };
 
-  let session: any = null;
-  let closed = false;
-
-  try {
-    if (isTranslate) {
-      const targetLanguageCode = (url.searchParams.get("target") || "es").slice(0, 12);
-      const voiceName = (url.searchParams.get("voice") || "").slice(0, 40);
-
-      const config: any = {
-        responseModalities: [Modality.AUDIO],
-        inputAudioTranscription: {},
-        outputAudioTranscription: {},
-        translationConfig: {
-          targetLanguageCode,
-          echoTargetLanguage: false,
-        },
-      };
-      if (voiceName && voiceName !== "mirror") {
-        config.speechConfig = {
-          voiceConfig: { prebuiltVoiceConfig: { voiceName } },
-        };
+  const closeAll = (code = 1000, reason = "closed") => {
+    if (closed) return;
+    closed = true;
+    clearTimeout(authTimer);
+    clearTimeout(durationTimer);
+    decCount(activeWsByIp, ip);
+    if (authUser) {
+      decCount(activeWsByUser, authUser.uid);
+    }
+    try {
+      session?.close();
+    } catch {
+      // Ignore upstream close errors
+    }
+    try {
+      if (clientWs.readyState === WebSocket.OPEN || clientWs.readyState === WebSocket.CONNECTING) {
+        clientWs.close(code, reason);
       }
+    } catch {
+      // Ignore WS close errors
+    }
+  };
 
-      session = await liveAi.live.connect({
-        model: "gemini-4-live-translate",
-        config,
-        callbacks: {
-          onmessage: (message: LiveServerMessage) => {
-            const content = message.serverContent;
-            if (content?.inputTranscription?.text) {
-              safeSend({ inputTranscript: content.inputTranscription.text });
-            }
-            if (content?.outputTranscription?.text) {
-              safeSend({ outputTranscript: content.outputTranscription.text });
-            }
-            for (const part of content?.modelTurn?.parts ?? []) {
-              if (part.inlineData?.data) {
-                safeSend({ audio: part.inlineData.data });
-              }
-            }
-            if (content?.interrupted) {
-              safeSend({ interrupted: true });
-            }
-          },
-          onerror: (err: any) => {
-            safeSend({ error: formatGeminiError(err).message });
-          },
-          onclose: () => {
-            if (!closed) {
-              safeSend({ status: "closed" });
-            }
-          },
-        },
-      });
-      safeSend({ status: "ready", mode: "translate", targetLanguageCode });
-    } else {
-      const voiceName = (url.searchParams.get("voice") || "Zephyr").slice(0, 40);
-      session = await liveAi.live.connect({
-        model: "gemini-4-live",
-        config: {
+  const authTimer = setTimeout(() => {
+    safeSend({ error: "Tiempo de autenticación agotado.", code: "AUTH_TIMEOUT" });
+    closeAll(4001, "auth_timeout");
+  }, WS_AUTH_TIMEOUT_MS);
+
+  const durationTimer = setTimeout(() => {
+    safeSend({ error: "Se alcanzó la duración máxima de la sesión (15 minutos).", code: "SESSION_TIMEOUT" });
+    closeAll(4008, "session_timeout");
+  }, WS_MAX_DURATION_MS);
+
+  const initLiveSession = async () => {
+    try {
+      if (isTranslate) {
+        const targetLanguageCode = (url.searchParams.get("target") || "es")
+          .replace(/[^a-zA-Z-]/g, "")
+          .slice(0, 12);
+        const voiceName = (url.searchParams.get("voice") || "")
+          .replace(/[^a-zA-Z]/g, "")
+          .slice(0, 40);
+
+        const config: any = {
           responseModalities: [Modality.AUDIO],
           inputAudioTranscription: {},
           outputAudioTranscription: {},
-          speechConfig: {
+          translationConfig: {
+            targetLanguageCode: targetLanguageCode || "es",
+            echoTargetLanguage: false,
+          },
+        };
+        if (voiceName && voiceName !== "mirror") {
+          config.speechConfig = {
             voiceConfig: { prebuiltVoiceConfig: { voiceName } },
-          },
-          systemInstruction:
-            "Eres Lex IA Paraguay, un consultor jurídico conversacional experto en derecho paraguayo. " +
-            "Habla en español natural, calmado y profesional, con respuestas claras y concisas ideales para una conversación por voz. " +
-            "Cita leyes y códigos paraguayos relevantes (Constitución Nacional, Código Civil, Laboral, Penal, Procesal Civil) cuando sea útil.",
-        },
-        callbacks: {
-          onmessage: (message: LiveServerMessage) => {
-            const content = message.serverContent;
-            if (content?.inputTranscription?.text) {
-              safeSend({ inputTranscript: content.inputTranscription.text });
-            }
-            if (content?.outputTranscription?.text) {
-              safeSend({ outputTranscript: content.outputTranscription.text });
-            }
-            for (const part of content?.modelTurn?.parts ?? []) {
-              if (part.inlineData?.data) {
-                safeSend({ audio: part.inlineData.data });
+          };
+        }
+
+        session = await liveAi.live.connect({
+          model: "gemini-4-live-translate",
+          config,
+          callbacks: {
+            onmessage: (message: LiveServerMessage) => {
+              const content = message.serverContent;
+              if (content?.inputTranscription?.text) {
+                safeSend({ inputTranscript: content.inputTranscription.text });
               }
-            }
-            if (content?.interrupted) {
-              safeSend({ interrupted: true });
-            }
+              if (content?.outputTranscription?.text) {
+                safeSend({ outputTranscript: content.outputTranscription.text });
+              }
+              for (const part of content?.modelTurn?.parts ?? []) {
+                if (part.inlineData?.data) {
+                  safeSend({ audio: part.inlineData.data });
+                }
+              }
+              if (content?.interrupted) {
+                safeSend({ interrupted: true });
+              }
+            },
+            onerror: (err: any) => {
+              safeSend({ error: formatGeminiError(err).message });
+            },
+            onclose: () => {
+              if (!closed) {
+                safeSend({ status: "closed" });
+                closeAll(1000, "upstream_closed");
+              }
+            },
           },
-          onerror: (err: any) => {
-            safeSend({ error: formatGeminiError(err).message });
+        });
+        safeSend({ status: "ready", mode: "translate", targetLanguageCode: targetLanguageCode || "es" });
+      } else {
+        const voiceName = (url.searchParams.get("voice") || "Zephyr")
+          .replace(/[^a-zA-Z]/g, "")
+          .slice(0, 40);
+        session = await liveAi.live.connect({
+          model: "gemini-4-live",
+          config: {
+            responseModalities: [Modality.AUDIO],
+            inputAudioTranscription: {},
+            outputAudioTranscription: {},
+            speechConfig: {
+              voiceConfig: { prebuiltVoiceConfig: { voiceName: voiceName || "Zephyr" } },
+            },
+            systemInstruction:
+              "Eres Lex IA Paraguay, un consultor jurídico conversacional experto en derecho paraguayo. " +
+              "Habla en español natural, calmado y profesional, con respuestas claras y concisas ideales para una conversación por voz. " +
+              "Cita leyes y códigos paraguayos relevantes (Constitución Nacional, Código Civil, Laboral, Penal, Procesal Civil) cuando sea útil.",
           },
-          onclose: () => {
-            if (!closed) {
-              safeSend({ status: "closed" });
-            }
+          callbacks: {
+            onmessage: (message: LiveServerMessage) => {
+              const content = message.serverContent;
+              if (content?.inputTranscription?.text) {
+                safeSend({ inputTranscript: content.inputTranscription.text });
+              }
+              if (content?.outputTranscription?.text) {
+                safeSend({ outputTranscript: content.outputTranscription.text });
+              }
+              for (const part of content?.modelTurn?.parts ?? []) {
+                if (part.inlineData?.data) {
+                  safeSend({ audio: part.inlineData.data });
+                }
+              }
+              if (content?.interrupted) {
+                safeSend({ interrupted: true });
+              }
+            },
+            onerror: (err: any) => {
+              safeSend({ error: formatGeminiError(err).message });
+            },
+            onclose: () => {
+              if (!closed) {
+                safeSend({ status: "closed" });
+                closeAll(1000, "upstream_closed");
+              }
+            },
           },
-        },
-      });
-      safeSend({ status: "ready", mode: "live", voiceName });
+        });
+        safeSend({ status: "ready", mode: "live", voiceName: voiceName || "Zephyr" });
+      }
+    } catch (err) {
+      const formatted = formatGeminiError(err);
+      safeSend({ error: formatted.message, code: formatted.code });
+      closeAll(1011, "live_init_failed");
     }
-  } catch (err) {
-    const formatted = formatGeminiError(err);
-    safeSend({ error: formatted.message, code: formatted.code });
-    clientWs.close();
-    return;
-  }
+  };
 
   clientWs.on("message", (raw) => {
-    if (!session) return;
+    if (closed) return;
+    let msg: any;
     try {
-      const msg = JSON.parse(raw.toString());
-      if (typeof msg.audio === "string" && msg.audio.length > 0) {
+      msg = JSON.parse(raw.toString());
+    } catch {
+      return;
+    }
+
+    // First frame MUST authenticate via Firebase ID token (never in URL query string)
+    if (!authUser) {
+      if (msg?.type !== "auth" || typeof msg.token !== "string") {
+        safeSend({ error: "Autenticación requerida antes de transmitir audio.", code: "AUTH_REQUIRED" });
+        closeAll(4001, "auth_required");
+        return;
+      }
+      clearTimeout(authTimer);
+      void (async () => {
+        try {
+          const verified = await verifyBearerToken(
+            msg.token,
+            typeof msg.orgId === "string" ? msg.orgId : null
+          );
+          if ((activeWsByUser.get(verified.uid) ?? 0) >= MAX_WS_PER_USER) {
+            safeSend({ error: "Límite de sesiones de voz simultáneas alcanzado.", code: "MAX_SESSIONS" });
+            closeAll(4029, "max_sessions");
+            return;
+          }
+          authUser = verified;
+          incCount(activeWsByUser, verified.uid);
+          await initLiveSession();
+        } catch (err: any) {
+          safeSend({
+            error: err?.message || "Autenticación de voz rechazada.",
+            code: err?.code || "AUTH_FAILED",
+          });
+          closeAll(4003, "auth_failed");
+        }
+      })();
+      return;
+    }
+
+    if (!session) return;
+
+    messageCount++;
+    if (messageCount > WS_MAX_MESSAGES_PER_SESSION) {
+      safeSend({ error: "Límite de tramas de audio por sesión alcanzado.", code: "MAX_MESSAGES" });
+      closeAll(4029, "max_messages");
+      return;
+    }
+
+    const rate = checkSlidingLimit(`ws_msg:${authUser.uid}`, 60, 1000);
+    if (!rate.allowed) return;
+
+    if (typeof msg.audio === "string" && msg.audio.length > 0 && msg.audio.length <= 180000) {
+      try {
         session.sendRealtimeInput({
           audio: { data: msg.audio, mimeType: "audio/pcm;rate=16000" },
         });
+      } catch {
+        // Ignore transient upstream audio frame errors
       }
-    } catch {
-      // Ignore malformed audio frame messages
     }
   });
 
   clientWs.on("close", () => {
-    closed = true;
-    try {
-      session?.close();
-    } catch {
-      // Ignore close errors
-    }
+    closeAll(1000, "client_closed");
+  });
+
+  clientWs.on("error", () => {
+    closeAll(1011, "ws_error");
   });
 });
 

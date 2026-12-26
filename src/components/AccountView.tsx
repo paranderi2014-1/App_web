@@ -1,0 +1,537 @@
+import { useEffect, useState } from "react";
+import type { User } from "firebase/auth";
+import {
+  Building2,
+  Download,
+  RefreshCw,
+  Shield,
+  Trash2,
+  UploadCloud,
+  Wifi,
+  WifiOff,
+} from "lucide-react";
+import type {
+  AuditLogEntry,
+  MigrationReport,
+  Organization,
+  OrgMember,
+  PendingSyncOp,
+  UsageSummary,
+} from "../types.ts";
+import {
+  createLawFirmOrganization,
+  deleteAllUserDataAndAccount,
+  exportAllUserCloudData,
+  loadAuditLogs,
+  loadOrgMembers,
+  loadUsageSummary,
+  updateUserDisplayName,
+} from "../utils/firestoreSync.ts";
+import { exportJsonData } from "../utils/export.ts";
+import { getLocalMigrationSummary, runResumableMigration } from "../utils/migration.ts";
+import {
+  clearAllGuestLocalData,
+  formatShortDate,
+  loadMigrationCheckpoint,
+} from "../utils/storage.ts";
+import { ConfirmDialog } from "./ConfirmDialog.tsx";
+
+interface AccountViewProps {
+  user: User | null;
+  online: boolean;
+  firestoreStatus: string;
+  organizations: Organization[];
+  activeOrgId: string;
+  onSelectOrg: (orgId: string) => void;
+  onOrgCreated: (org: Organization) => void;
+  pendingOps: PendingSyncOp[];
+  onRetryPendingOps: () => void;
+  onSignIn: () => void;
+  onSignOut: () => void;
+}
+
+export function AccountView({
+  user,
+  online,
+  firestoreStatus,
+  organizations,
+  activeOrgId,
+  onSelectOrg,
+  onOrgCreated,
+  pendingOps,
+  onRetryPendingOps,
+  onSignIn,
+  onSignOut,
+}: AccountViewProps) {
+  const [displayName, setDisplayName] = useState(user?.displayName || "");
+  const [profileMsg, setProfileMsg] = useState("");
+  const [newOrgName, setNewOrgName] = useState("");
+  const [orgBusy, setOrgBusy] = useState(false);
+  const [members, setMembers] = useState<OrgMember[]>([]);
+  const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>([]);
+  const [usage, setUsage] = useState<UsageSummary | null>(null);
+  const [migrationReport, setMigrationReport] = useState<MigrationReport | null>(null);
+  const [migrating, setMigrating] = useState(false);
+  const [exportBusy, setExportBusy] = useState(false);
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [deleteBusy, setDeleteBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [clearLocalOpen, setClearLocalOpen] = useState(false);
+
+  const localSummary = getLocalMigrationSummary();
+
+  useEffect(() => {
+    setDisplayName(user?.displayName || "");
+    if (!user) {
+      setMembers([]);
+      setAuditLogs([]);
+      setUsage(null);
+      setMigrationReport(null);
+      return;
+    }
+    const cp = loadMigrationCheckpoint(user.uid);
+    if (cp) setMigrationReport(cp.report);
+  }, [user]);
+
+  useEffect(() => {
+    if (!user || !activeOrgId) return;
+    let active = true;
+    void (async () => {
+      try {
+        const [m, logs, u] = await Promise.all([
+          loadOrgMembers(activeOrgId).catch(() => []),
+          loadAuditLogs(activeOrgId).catch(() => []),
+          loadUsageSummary(activeOrgId).catch(() => null),
+        ]);
+        if (!active) return;
+        setMembers(m);
+        setAuditLogs(logs);
+        setUsage(u);
+      } catch {
+        // Ignore non-fatal metadata read errors
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [user, activeOrgId]);
+
+  const handleSaveName = async () => {
+    if (!user || !displayName.trim()) return;
+    setError("");
+    setProfileMsg("");
+    try {
+      await updateUserDisplayName(user.uid, displayName.trim());
+      setProfileMsg("Nombre actualizado en tu perfil.");
+    } catch {
+      setError("No se pudo actualizar el nombre del perfil.");
+    }
+  };
+
+  const handleCreateOrg = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!user || !newOrgName.trim() || orgBusy) return;
+    setOrgBusy(true);
+    setError("");
+    try {
+      const org = await createLawFirmOrganization(user, newOrgName.trim());
+      onOrgCreated(org);
+      setNewOrgName("");
+      setProfileMsg(`Estudio «${org.name}» creado correctamente.`);
+    } catch {
+      setError("No se pudo crear la organización.");
+    } finally {
+      setOrgBusy(false);
+    }
+  };
+
+  const handleRunMigration = async (retryFailuresOnly = false) => {
+    if (!user || migrating) return;
+    setMigrating(true);
+    setError("");
+    try {
+      const report = await runResumableMigration(user.uid, activeOrgId || `personal_${user.uid}`, {
+        onlyFailures: retryFailuresOnly ? migrationReport?.failed : undefined,
+        onProgress: (r) => setMigrationReport(r),
+      });
+      setMigrationReport(report);
+    } catch {
+      setError("No se pudo completar la migración local hacia Firestore.");
+    } finally {
+      setMigrating(false);
+    }
+  };
+
+  const handleExportAll = async () => {
+    if (!user || exportBusy) return;
+    setExportBusy(true);
+    setError("");
+    try {
+      const data = await exportAllUserCloudData(user.uid);
+      exportJsonData(`lex_ia_py_datos_${user.uid.slice(0, 8)}`, data);
+    } catch {
+      setError("No se pudieron exportar tus datos personales.");
+    } finally {
+      setExportBusy(false);
+    }
+  };
+
+  const handleDeleteAccount = async () => {
+    if (!user || deleteBusy) return;
+    setDeleteBusy(true);
+    setError("");
+    try {
+      await deleteAllUserDataAndAccount(user);
+      clearAllGuestLocalData();
+      setDeleteOpen(false);
+      onSignOut();
+    } catch (err: any) {
+      setError(err?.message || "No se pudo eliminar la cuenta. Vuelve a iniciar sesión e inténtalo.");
+      setDeleteOpen(false);
+    } finally {
+      setDeleteBusy(false);
+    }
+  };
+
+  return (
+    <div className="mx-auto max-w-5xl space-y-6 pb-12">
+      <div className="space-y-1">
+        <h1 className="text-2xl font-semibold text-[#111827]">
+          Cuenta, Organización y Privacidad
+        </h1>
+        <p className="text-sm text-[#4B5563]">
+          Administra tu sesión, espacio de trabajo / estudio jurídico, migración de datos locales,
+          consumo mensual y derechos de portabilidad y supresión (Ley N° 6534/20).
+        </p>
+      </div>
+
+      {/* Connectivity Status */}
+      <section className="bg-white border border-[#E5E7EB] p-5 flex flex-wrap items-center justify-between gap-4">
+        <div className="flex items-center gap-3">
+          {online ? (
+            <Wifi className="w-5 h-5 text-[#166534]" />
+          ) : (
+            <WifiOff className="w-5 h-5 text-[#9E1B32]" />
+          )}
+          <div>
+            <p className="text-sm font-medium text-[#111827]">
+              {online ? "Conectado" : "Modo sin conexión (caché offline activa)"}
+            </p>
+            <p className="text-xs text-[#6B7280]">{firestoreStatus}</p>
+          </div>
+        </div>
+        {pendingOps.length > 0 && (
+          <button
+            type="button"
+            onClick={onRetryPendingOps}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-[#162B4D] hover:bg-[#0F1F3A] rounded-md cursor-pointer"
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+            Reintentar {pendingOps.length} pendientes
+          </button>
+        )}
+      </section>
+
+      {error && (
+        <p className="text-xs text-[#9E1B32] bg-[#FDF2F4] border border-[#F5C2CB] px-4 py-2.5 rounded-md">
+          {error}
+        </p>
+      )}
+      {profileMsg && (
+        <p className="text-xs text-[#166534] bg-[#F0FDF4] border border-[#BBF7D0] px-4 py-2.5 rounded-md">
+          {profileMsg}
+        </p>
+      )}
+
+      {!user ? (
+        <section className="bg-white border border-[#E5E7EB] p-8 space-y-4">
+          <Shield className="w-6 h-6 text-[#162B4D]" />
+          <h2 className="text-lg font-semibold text-[#111827]">Inicia sesión con Google</h2>
+          <p className="text-sm text-[#4B5563] max-w-xl">
+            Las funciones de IA, el almacenamiento en Cloud Firestore y los espacios de estudio
+            jurídico requieren una cuenta Google verificada.
+          </p>
+          <button
+            type="button"
+            onClick={onSignIn}
+            className="px-5 py-2.5 text-sm font-medium text-white bg-[#162B4D] hover:bg-[#0F1F3A] rounded-md cursor-pointer"
+          >
+            Iniciar sesión con Google
+          </button>
+        </section>
+      ) : (
+        <>
+          {/* Profile */}
+          <section className="bg-white border border-[#E5E7EB] p-6 space-y-4">
+            <h2 className="text-base font-semibold text-[#111827]">Perfil profesional</h2>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="space-y-1">
+                <label className="text-xs font-medium text-[#374151]">Nombre visible</label>
+                <input
+                  value={displayName}
+                  onChange={(e) => setDisplayName(e.target.value)}
+                  className="w-full border border-[#D1D5DB] rounded-md px-3 py-2 text-sm"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="text-xs font-medium text-[#374151]">Correo verificado</label>
+                <input
+                  value={user.email || ""}
+                  disabled
+                  className="w-full border border-[#E5E7EB] bg-[#F9FAFB] rounded-md px-3 py-2 text-sm text-[#6B7280]"
+                />
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => void handleSaveName()}
+                className="px-4 py-2 text-xs font-medium text-white bg-[#162B4D] hover:bg-[#0F1F3A] rounded-md cursor-pointer"
+              >
+                Guardar perfil
+              </button>
+              <button
+                type="button"
+                onClick={onSignOut}
+                className="px-4 py-2 text-xs font-medium text-[#374151] border border-[#D1D5DB] hover:bg-[#F3F4F6] rounded-md cursor-pointer"
+              >
+                Cerrar sesión
+              </button>
+            </div>
+          </section>
+
+          {/* SaaS Organizations & Usage */}
+          <section className="bg-white border border-[#E5E7EB] p-6 space-y-5">
+            <div className="flex items-center gap-2">
+              <Building2 className="w-4 h-4 text-[#162B4D]" />
+              <h2 className="text-base font-semibold text-[#111827]">
+                Organización / Estudio jurídico
+              </h2>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="space-y-2">
+                <label className="text-xs font-medium text-[#374151]">Espacio activo</label>
+                <select
+                  value={activeOrgId}
+                  onChange={(e) => onSelectOrg(e.target.value)}
+                  className="w-full border border-[#D1D5DB] bg-white rounded-md px-3 py-2 text-sm"
+                >
+                  {organizations.map((o) => (
+                    <option key={o.id} value={o.id}>
+                      {o.name} ({o.plan})
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <form onSubmit={(e) => void handleCreateOrg(e)} className="space-y-2">
+                <label className="text-xs font-medium text-[#374151]">
+                  Crear nuevo estudio jurídico
+                </label>
+                <div className="flex gap-2">
+                  <input
+                    value={newOrgName}
+                    onChange={(e) => setNewOrgName(e.target.value)}
+                    placeholder="Ej. Estudio Legal Asunción"
+                    className="flex-1 border border-[#D1D5DB] rounded-md px-3 py-2 text-sm"
+                  />
+                  <button
+                    type="submit"
+                    disabled={orgBusy || !newOrgName.trim()}
+                    className="px-4 py-2 text-xs font-medium text-white bg-[#162B4D] hover:bg-[#0F1F3A] disabled:opacity-50 rounded-md cursor-pointer"
+                  >
+                    Crear
+                  </button>
+                </div>
+              </form>
+            </div>
+
+            {usage && (
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2 border-t border-[#E5E7EB]">
+                <div className="p-3 bg-[#F9FAFB] border border-[#E5E7EB]">
+                  <p className="text-[11px] text-[#6B7280]">Consultas chat ({usage.monthKey})</p>
+                  <p className="text-lg font-semibold font-mono text-[#111827]">
+                    {usage.chatRequests}
+                  </p>
+                </div>
+                <div className="p-3 bg-[#F9FAFB] border border-[#E5E7EB]">
+                  <p className="text-[11px] text-[#6B7280]">Expedientes</p>
+                  <p className="text-lg font-semibold font-mono text-[#111827]">
+                    {usage.documentAnalyses}
+                  </p>
+                </div>
+                <div className="p-3 bg-[#F9FAFB] border border-[#E5E7EB]">
+                  <p className="text-[11px] text-[#6B7280]">Borradores</p>
+                  <p className="text-lg font-semibold font-mono text-[#111827]">
+                    {usage.draftGenerations}
+                  </p>
+                </div>
+                <div className="p-3 bg-[#F9FAFB] border border-[#E5E7EB]">
+                  <p className="text-[11px] text-[#6B7280]">Investigaciones</p>
+                  <p className="text-lg font-semibold font-mono text-[#111827]">
+                    {usage.researchQueries}
+                  </p>
+                </div>
+              </div>
+            )}
+
+            {members.length > 0 && (
+              <div className="space-y-2 pt-2 border-t border-[#E5E7EB]">
+                <h3 className="text-xs font-semibold text-[#374151]">Miembros y roles (RBAC)</h3>
+                <div className="divide-y divide-[#E5E7EB] border border-[#E5E7EB]">
+                  {members.map((m) => (
+                    <div key={m.uid} className="px-4 py-2.5 flex items-center justify-between text-xs">
+                      <div>
+                        <p className="font-medium text-[#111827]">{m.displayName || m.email}</p>
+                        <p className="text-[#6B7280]">{m.email}</p>
+                      </div>
+                      <span className="font-mono uppercase text-[11px] text-[#162B4D]">
+                        {m.role}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {auditLogs.length > 0 && (
+              <div className="space-y-2 pt-2 border-t border-[#E5E7EB]">
+                <h3 className="text-xs font-semibold text-[#374151]">Auditoría de operaciones</h3>
+                <div className="max-h-48 overflow-y-auto divide-y divide-[#E5E7EB] border border-[#E5E7EB]">
+                  {auditLogs.map((log) => (
+                    <div key={log.id} className="px-4 py-2 text-xs flex justify-between gap-4">
+                      <span className="text-[#111827]">
+                        <strong>{log.action}</strong> · {log.resourceType} ({log.actorEmail})
+                      </span>
+                      <span className="text-[#6B7280] shrink-0">
+                        {formatShortDate(log.createdAt)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </section>
+
+          {/* Local → Cloud Migration Manager */}
+          <section className="bg-white border border-[#E5E7EB] p-6 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-base font-semibold text-[#111827]">
+                  Migración y fusión local → nube
+                </h2>
+                <p className="text-xs text-[#6B7280]">
+                  Registros locales detectados: {localSummary.chats} chats, {localSummary.docs}{" "}
+                  expedientes, {localSummary.drafts} borradores, {localSummary.corpus} notas (total:{" "}
+                  {localSummary.total}). Nunca se borran tus datos locales automáticamente.
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={migrating || localSummary.total === 0}
+                  onClick={() => void handleRunMigration(false)}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-white bg-[#162B4D] hover:bg-[#0F1F3A] disabled:opacity-50 rounded-md cursor-pointer"
+                >
+                  <UploadCloud className="w-3.5 h-3.5" />
+                  {migrating ? "Migrando..." : "Fusionar historial local"}
+                </button>
+                {localSummary.total > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setClearLocalOpen(true)}
+                    className="px-3 py-2 text-xs text-[#6B7280] border border-[#D1D5DB] hover:text-[#9E1B32] rounded-md cursor-pointer"
+                  >
+                    Limpiar copia local
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {migrationReport && (
+              <div className="border border-[#E5E7EB] bg-[#F9FAFB] p-4 space-y-2 text-xs">
+                <p className="font-medium text-[#111827]">
+                  Estado: {migrationReport.status} · Migrados: {migrationReport.migrated} ·
+                  Duplicados omitidos: {migrationReport.skippedDuplicates} · Fallidos:{" "}
+                  {migrationReport.failed.length}
+                </p>
+                {migrationReport.failed.length > 0 && (
+                  <div className="space-y-2 pt-2">
+                    <ul className="list-disc list-inside text-[#9E1B32] space-y-1">
+                      {migrationReport.failed.map((f) => (
+                        <li key={`${f.kind}:${f.id}`}>
+                          [{f.kind}] {f.title}: {f.error}
+                        </li>
+                      ))}
+                    </ul>
+                    <button
+                      type="button"
+                      disabled={migrating}
+                      onClick={() => void handleRunMigration(true)}
+                      className="px-3 py-1.5 text-xs font-medium text-[#162B4D] border border-[#D1D5DB] bg-white hover:bg-[#F3F4F6] rounded-md cursor-pointer"
+                    >
+                      Reintentar registros fallidos
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+          </section>
+
+          {/* Privacy & Ley 6534/20 */}
+          <section className="bg-white border border-[#E5E7EB] p-6 space-y-4">
+            <h2 className="text-base font-semibold text-[#111827]">
+              Portabilidad y supresión de datos (Ley N° 6534/20)
+            </h2>
+            <p className="text-xs text-[#6B7280] leading-relaxed">
+              Descarga una copia completa de tus registros en formato JSON o elimina definitivamente
+              tu cuenta y toda tu información almacenada en Cloud Firestore y Firebase Storage.
+            </p>
+            <div className="flex flex-wrap items-center gap-3">
+              <button
+                type="button"
+                disabled={exportBusy}
+                onClick={() => void handleExportAll()}
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-[#162B4D] border border-[#D1D5DB] hover:bg-[#F3F4F6] rounded-md cursor-pointer"
+              >
+                <Download className="w-3.5 h-3.5" />
+                {exportBusy ? "Exportando..." : "Exportar todos mis datos (JSON)"}
+              </button>
+              <button
+                type="button"
+                disabled={deleteBusy}
+                onClick={() => setDeleteOpen(true)}
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-white bg-[#9E1B32] hover:bg-[#801528] rounded-md cursor-pointer"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                Eliminar mi cuenta y datos
+              </button>
+            </div>
+          </section>
+        </>
+      )}
+
+      <ConfirmDialog
+        open={deleteOpen}
+        title="¿Eliminar definitivamente tu cuenta?"
+        description="Se eliminarán todas tus conversaciones, expedientes, archivos en Storage, borradores, investigaciones, notas semánticas, transcripciones, cálculos y tu cuenta de acceso. Esta acción no se puede deshacer."
+        confirmLabel={deleteBusy ? "Eliminando..." : "Sí, eliminar todo"}
+        onConfirm={() => void handleDeleteAccount()}
+        onCancel={() => setDeleteOpen(false)}
+      />
+
+      <ConfirmDialog
+        open={clearLocalOpen}
+        title="¿Eliminar copia local de este navegador?"
+        description="Haz esto únicamente después de verificar que la migración hacia la nube finalizó correctamente sin registros fallidos."
+        confirmLabel="Limpiar copia local"
+        onConfirm={() => {
+          clearAllGuestLocalData();
+          setClearLocalOpen(false);
+          setProfileMsg("Copia local eliminada.");
+        }}
+        onCancel={() => setClearLocalOpen(false)}
+      />
+    </div>
+  );
+}

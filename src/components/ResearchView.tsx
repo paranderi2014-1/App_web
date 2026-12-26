@@ -1,7 +1,21 @@
-import { useEffect, useRef, useState } from "react";
-import { ExternalLink, Globe, Play, Search } from "lucide-react";
-import type { CitationSource } from "../types.ts";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { ExternalLink, Globe, Play, Search, Trash2 } from "lucide-react";
+import type { CitationSource, SavedResearch, ServerCapabilities } from "../types.ts";
+import { authenticatedFetch } from "../utils/api.ts";
+import { formatShortDate } from "../utils/storage.ts";
+import { ConfirmDialog } from "./ConfirmDialog.tsx";
+import { ExportButtons } from "./ExportButtons.tsx";
 import { MarkdownContent } from "./MarkdownContent.tsx";
+
+interface ResearchViewProps {
+  researches: SavedResearch[];
+  onPersistResearch?: (item: SavedResearch) => void;
+  onDeleteResearch?: (id: string) => void;
+  isAuthenticated: boolean;
+  onRequireSignIn?: () => void;
+  capabilities?: ServerCapabilities;
+  orgId?: string;
+}
 
 const FOCUS_OPTIONS = [
   { id: "legislacion", label: "Legislación y decretos (BACN / Gaceta)" },
@@ -10,10 +24,16 @@ const FOCUS_OPTIONS = [
   { id: "general", label: "Fuentes oficiales generales" },
 ];
 
-export function ResearchView() {
+export function ResearchView({
+  researches,
+  onPersistResearch,
+  onDeleteResearch,
+  isAuthenticated,
+  onRequireSignIn,
+  capabilities,
+  orgId,
+}: ResearchViewProps) {
   const [tab, setTab] = useState<"web" | "deep">("web");
-
-  // Web-grounded research state
   const [webQuery, setWebQuery] = useState("");
   const [focus, setFocus] = useState("legislacion");
   const [webLoading, setWebLoading] = useState(false);
@@ -21,24 +41,36 @@ export function ResearchView() {
   const [webReport, setWebReport] = useState("");
   const [webSources, setWebSources] = useState<CitationSource[]>([]);
 
-  // Deep Research agent state
   const [deepPrompt, setDeepPrompt] = useState("");
   const [collaborative, setCollaborative] = useState(true);
-  const [deepStatus, setDeepStatus] = useState<string>("");
-  const [deepInteractionId, setDeepInteractionId] = useState<string>("");
+  const [deepStatus, setDeepStatus] = useState("");
+  const [deepInteractionId, setDeepInteractionId] = useState("");
   const [deepReport, setDeepReport] = useState("");
   const [deepThoughts, setDeepThoughts] = useState<string[]>([]);
   const [deepQueries, setDeepQueries] = useState<string[]>([]);
   const [deepSources, setDeepSources] = useState<CitationSource[]>([]);
   const [deepError, setDeepError] = useState("");
   const [deepBusy, setDeepBusy] = useState(false);
+
+  const [historySearch, setHistorySearch] = useState("");
+  const [deleteTarget, setDeleteTarget] = useState<SavedResearch | null>(null);
   const pollRef = useRef<number | null>(null);
+
+  const deepEnabled = Boolean(capabilities?.models?.deepResearch && capabilities?.paidModelsEnabled);
 
   useEffect(() => {
     return () => {
       if (pollRef.current) window.clearInterval(pollRef.current);
     };
   }, []);
+
+  const filteredHistory = useMemo(() => {
+    const q = historySearch.trim().toLowerCase();
+    if (!q) return researches;
+    return researches.filter(
+      (r) => r.title.toLowerCase().includes(q) || r.query.toLowerCase().includes(q)
+    );
+  }, [researches, historySearch]);
 
   const stopPolling = () => {
     if (pollRef.current) {
@@ -50,21 +82,44 @@ export function ResearchView() {
   const runWebResearch = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!webQuery.trim() || webLoading) return;
+    if (!isAuthenticated) {
+      setWebError("Inicia sesión con Google para ejecutar investigaciones.");
+      onRequireSignIn?.();
+      return;
+    }
     setWebLoading(true);
     setWebError("");
     setWebReport("");
     setWebSources([]);
 
     try {
-      const res = await fetch("/api/research/web", {
+      const res = await authenticatedFetch("/api/research/web", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ query: webQuery.trim(), focus }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "No se pudo completar la investigación.");
-      setWebReport(data.report || "");
-      setWebSources(Array.isArray(data.sources) ? data.sources : []);
+      const report = data.report || "";
+      const sources = Array.isArray(data.sources) ? data.sources : [];
+      setWebReport(report);
+      setWebSources(sources);
+
+      const now = new Date().toISOString();
+      onPersistResearch?.({
+        id: `res-${Date.now()}`,
+        mode: "web",
+        title: webQuery.trim().slice(0, 110),
+        query: webQuery.trim(),
+        focus,
+        status: "completed",
+        report,
+        sources,
+        thoughts: Array.isArray(data.thoughts) ? data.thoughts : [],
+        createdAt: now,
+        updatedAt: now,
+        orgId,
+      });
     } catch (err: any) {
       setWebError(err?.message || "Error al investigar en fuentes web.");
     } finally {
@@ -72,24 +127,41 @@ export function ResearchView() {
     }
   };
 
-  const startPolling = (id: string) => {
+  const startPolling = (id: string, recordId: string, promptText: string) => {
     stopPolling();
     const pollOnce = async () => {
       try {
-        const res = await fetch(`/api/research/deep/${encodeURIComponent(id)}`);
+        const res = await authenticatedFetch(`/api/research/deep/${encodeURIComponent(id)}`);
         const data = await res.json();
-        if (!res.ok) {
-          throw new Error(data.error || "Error consultando el estado de la investigación.");
-        }
+        if (!res.ok) throw new Error(data.error || "Error consultando el estado.");
         setDeepStatus(data.status || "in_progress");
-        if (Array.isArray(data.thoughts)) setDeepThoughts(data.thoughts);
-        if (Array.isArray(data.searchQueries)) setDeepQueries(data.searchQueries);
-        if (Array.isArray(data.sources)) setDeepSources(data.sources);
+        const thoughts = Array.isArray(data.thoughts) ? data.thoughts : [];
+        const queries = Array.isArray(data.searchQueries) ? data.searchQueries : [];
+        const sources = Array.isArray(data.sources) ? data.sources : [];
+        setDeepThoughts(thoughts);
+        setDeepQueries(queries);
+        setDeepSources(sources);
         if (data.report) setDeepReport(data.report);
 
         if (data.status === "completed") {
           stopPolling();
           setDeepBusy(false);
+          const now = new Date().toISOString();
+          onPersistResearch?.({
+            id: recordId,
+            mode: "deep",
+            title: promptText.slice(0, 110),
+            query: promptText,
+            focus: "general",
+            status: "completed",
+            report: data.report || "",
+            sources,
+            thoughts,
+            interactionId: id,
+            createdAt: now,
+            updatedAt: now,
+            orgId,
+          });
         } else if (data.status === "failed" || data.status === "cancelled") {
           stopPolling();
           setDeepBusy(false);
@@ -101,12 +173,22 @@ export function ResearchView() {
         setDeepError(err?.message || "Error de conexión al consultar la investigación.");
       }
     };
-
     void pollOnce();
     pollRef.current = window.setInterval(() => void pollOnce(), 6000);
   };
 
   const startDeepResearch = async (approvePlan = false) => {
+    if (!deepEnabled) {
+      setDeepError(
+        "La investigación profunda está desactivada en este servidor porque requiere facturación habilitada (ENABLE_PAID_MODELS=\"true\")."
+      );
+      return;
+    }
+    if (!isAuthenticated) {
+      setDeepError("Inicia sesión con Google para ejecutar investigaciones profundas.");
+      onRequireSignIn?.();
+      return;
+    }
     if (!approvePlan && !deepPrompt.trim()) return;
     setDeepBusy(true);
     setDeepError("");
@@ -119,26 +201,42 @@ export function ResearchView() {
     setDeepStatus("in_progress");
 
     try {
-      const res = await fetch("/api/research/deep", {
+      const promptText = deepPrompt.trim() || "Ejecuta el plan aprobado.";
+      const res = await authenticatedFetch("/api/research/deep", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          prompt: deepPrompt.trim() || "Ejecuta el plan aprobado.",
+          prompt: promptText,
           collaborativePlanning: approvePlan ? false : collaborative,
           previousInteractionId: approvePlan ? deepInteractionId : undefined,
           approvePlan,
         }),
       });
       const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || "No se pudo iniciar la investigación profunda.");
-      }
+      if (!res.ok) throw new Error(data.error || "No se pudo iniciar la investigación profunda.");
       setDeepInteractionId(data.interactionId);
-      startPolling(data.interactionId);
+      startPolling(data.interactionId, `deep-${Date.now()}`, promptText);
     } catch (err: any) {
       setDeepBusy(false);
       setDeepStatus("");
-      setDeepError(err?.message || "No se pudo iniciar el agente de investigación profunda.");
+      setDeepError(err?.message || "No se pudo iniciar el agente.");
+    }
+  };
+
+  const openSaved = (item: SavedResearch) => {
+    if (item.mode === "deep") {
+      setTab("deep");
+      setDeepPrompt(item.query);
+      setDeepReport(item.report);
+      setDeepSources(item.sources);
+      setDeepThoughts(item.thoughts ?? []);
+      setDeepStatus(item.status);
+    } else {
+      setTab("web");
+      setWebQuery(item.query);
+      setFocus(item.focus);
+      setWebReport(item.report);
+      setWebSources(item.sources);
     }
   };
 
@@ -149,7 +247,7 @@ export function ResearchView() {
           <h1 className="text-2xl font-semibold text-[#111827]">Investigación Legal</h1>
           <p className="text-sm text-[#4B5563]">
             Contrasta vigencia normativa, acordadas y resoluciones administrativas paraguayas con
-            citas web verificables.
+            citas web verificables e historial guardado en la nube.
           </p>
         </div>
 
@@ -157,8 +255,8 @@ export function ResearchView() {
           <button
             type="button"
             onClick={() => setTab("web")}
-            className={`px-3.5 py-1.5 text-xs font-medium rounded-sm transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-              tab === "web" ? "bg-white text-[#111827]" : "text-[#4B5563] hover:text-[#111827]"
+            className={`px-3.5 py-1.5 text-xs font-medium rounded-sm cursor-pointer ${
+              tab === "web" ? "bg-white text-[#111827]" : "text-[#4B5563]"
             }`}
           >
             Búsqueda web fundamentada
@@ -166,39 +264,30 @@ export function ResearchView() {
           <button
             type="button"
             onClick={() => setTab("deep")}
-            className={`px-3.5 py-1.5 text-xs font-medium rounded-sm transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-              tab === "deep" ? "bg-white text-[#111827]" : "text-[#4B5563] hover:text-[#111827]"
+            className={`px-3.5 py-1.5 text-xs font-medium rounded-sm cursor-pointer ${
+              tab === "deep" ? "bg-white text-[#111827]" : "text-[#4B5563]"
             }`}
           >
-            Investigación profunda
+            Investigación profunda {!deepEnabled ? "(desactivado)" : ""}
           </button>
         </div>
       </div>
 
       {tab === "web" ? (
         <div className="space-y-6">
-          <form
-            onSubmit={(e) => void runWebResearch(e)}
-            className="bg-white border border-[#E5E7EB] p-6 space-y-4"
-          >
-            <div className="space-y-1.5">
-              <label className="text-xs font-medium text-[#374151]">
-                Tema jurídico o normativa a investigar
-              </label>
-              <textarea
-                rows={3}
-                value={webQuery}
-                onChange={(e) => setWebQuery(e.target.value)}
-                placeholder="Ej. Novedades reglamentarias de la Ley N° 7021/2022 de Suministro y Contrataciones Públicas y procedimiento de protestas ante la DNCP..."
-                className="w-full border border-[#D1D5DB] rounded-md px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#162B4D]/20"
-              />
-            </div>
-
+          <form onSubmit={(e) => void runWebResearch(e)} className="bg-white border border-[#E5E7EB] p-6 space-y-4">
+            <textarea
+              rows={3}
+              value={webQuery}
+              onChange={(e) => setWebQuery(e.target.value)}
+              placeholder="Ej. Novedades reglamentarias de la Ley N° 7021/2022 y procedimiento de protestas ante la DNCP..."
+              className="w-full border border-[#D1D5DB] rounded-md px-3.5 py-2.5 text-sm"
+            />
             <div className="flex flex-wrap items-center justify-between gap-3">
               <select
                 value={focus}
                 onChange={(e) => setFocus(e.target.value)}
-                className="border border-[#D1D5DB] bg-white rounded-md px-3 py-2 text-xs font-medium text-[#111827]"
+                className="border border-[#D1D5DB] bg-white rounded-md px-3 py-2 text-xs font-medium"
               >
                 {FOCUS_OPTIONS.map((opt) => (
                   <option key={opt.id} value={opt.id}>
@@ -206,17 +295,15 @@ export function ResearchView() {
                   </option>
                 ))}
               </select>
-
               <button
                 type="submit"
                 disabled={webLoading || !webQuery.trim()}
-                className="inline-flex items-center gap-2 px-5 py-2 text-sm font-medium text-white bg-[#162B4D] hover:bg-[#0F1F3A] disabled:opacity-50 rounded-md whitespace-nowrap shrink-0 cursor-pointer"
+                className="inline-flex items-center gap-2 px-5 py-2 text-sm font-medium text-white bg-[#162B4D] hover:bg-[#0F1F3A] disabled:opacity-50 rounded-md cursor-pointer"
               >
                 <Globe className="w-4 h-4" />
-                {webLoading ? "Investigando fuentes..." : "Investigar ahora"}
+                {webLoading ? "Investigando..." : "Investigar ahora"}
               </button>
             </div>
-
             {webError && (
               <p className="text-xs text-[#9E1B32] bg-[#FDF2F4] border border-[#F5C2CB] px-3 py-2 rounded-md">
                 {webError}
@@ -226,7 +313,11 @@ export function ResearchView() {
 
           {webReport && (
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-              <article className="lg:col-span-8 bg-white border border-[#E5E7EB] p-6 lg:p-8">
+              <article className="lg:col-span-8 bg-white border border-[#E5E7EB] p-6 lg:p-8 space-y-4">
+                <div className="flex items-center justify-between border-b border-[#E5E7EB] pb-3">
+                  <h2 className="text-sm font-semibold text-[#111827]">Informe jurídico</h2>
+                  <ExportButtons title={webQuery.slice(0, 60) || "Investigación"} content={webReport} />
+                </div>
                 <MarkdownContent content={webReport} />
               </article>
 
@@ -235,9 +326,7 @@ export function ResearchView() {
                   Fuentes citadas ({webSources.length})
                 </h2>
                 {webSources.length === 0 ? (
-                  <p className="text-xs text-[#6B7280]">
-                    No se devolvieron enlaces externos en esta consulta.
-                  </p>
+                  <p className="text-xs text-[#6B7280]">No se devolvieron enlaces externos.</p>
                 ) : (
                   <div className="divide-y divide-[#E5E7EB]">
                     {webSources.map((src) => (
@@ -246,12 +335,10 @@ export function ResearchView() {
                         href={src.url}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="block py-2.5 text-xs text-[#162B4D] hover:text-[#9E1B32] transition-colors"
+                        className="block py-2.5 text-xs text-[#162B4D] hover:text-[#9E1B32]"
                       >
                         <div className="flex items-start justify-between gap-2">
-                          <span className="font-medium leading-snug">
-                            {src.title || src.url.replace(/^https?:\/\//, "")}
-                          </span>
+                          <span className="font-medium leading-snug">{src.title || src.url}</span>
                           <ExternalLink className="w-3.5 h-3.5 shrink-0 mt-0.5" />
                         </div>
                         <p className="mt-0.5 text-[11px] text-[#6B7280] truncate">{src.url}</p>
@@ -265,131 +352,137 @@ export function ResearchView() {
         </div>
       ) : (
         <div className="space-y-6">
-          <div className="bg-white border border-[#E5E7EB] p-6 space-y-4">
-            <div className="space-y-1">
-              <p className="text-xs font-medium text-[#162B4D]">
-                Agente autónomo · deep-research-preview-04-2026
+          {!deepEnabled ? (
+            <div className="bg-white border border-[#E5E7EB] p-6 space-y-2">
+              <p className="text-sm font-semibold text-[#111827]">
+                Módulo de pago no habilitado en este entorno
               </p>
-              <p className="text-xs text-[#6B7280] leading-relaxed">
-                Realiza investigaciones extensas de múltiples pasos en segundo plano. Este módulo
-                requiere una clave de API con facturación habilitada en Ajustes &gt; Secrets. Si no
-                la tienes activa, utiliza la pestaña «Búsqueda web fundamentada».
+              <p className="text-xs text-[#4B5563] leading-relaxed">
+                El agente autónomo de investigación profunda (deep-research-preview-04-2026) fue
+                desactivado porque no se configuró una clave con facturación habilitada
+                (<code>ENABLE_PAID_MODELS=&quot;true&quot;</code>). Utiliza la pestaña «Búsqueda
+                web fundamentada» para consultar fuentes oficiales paraguayas.
               </p>
             </div>
-
-            <textarea
-              rows={3}
-              value={deepPrompt}
-              onChange={(e) => setDeepPrompt(e.target.value)}
-              placeholder="Ej. Estudio comparativo sobre protección de datos personales en Paraguay (Ley 6534/20 y proyectos de ley vigentes) y su impacto en bancos y fintechs..."
-              className="w-full border border-[#D1D5DB] rounded-md px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#162B4D]/20"
-            />
-
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <label className="flex items-center gap-2 text-xs text-[#4B5563] cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={collaborative}
-                  onChange={(e) => setCollaborative(e.target.checked)}
-                />
-                Planificación colaborativa (revisar plan antes de ejecutar)
-              </label>
-
-              <div className="flex items-center gap-2">
-                {deepStatus === "completed" && collaborative && deepInteractionId && !deepBusy && (
+          ) : (
+            <div className="bg-white border border-[#E5E7EB] p-6 space-y-4">
+              <textarea
+                rows={3}
+                value={deepPrompt}
+                onChange={(e) => setDeepPrompt(e.target.value)}
+                placeholder="Ej. Estudio comparativo sobre protección de datos personales en Paraguay..."
+                className="w-full border border-[#D1D5DB] rounded-md px-3.5 py-2.5 text-sm"
+              />
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <label className="flex items-center gap-2 text-xs text-[#4B5563] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={collaborative}
+                    onChange={(e) => setCollaborative(e.target.checked)}
+                  />
+                  Planificación colaborativa
+                </label>
+                <div className="flex items-center gap-2">
+                  {deepStatus === "completed" && collaborative && deepInteractionId && !deepBusy && (
+                    <button
+                      type="button"
+                      onClick={() => void startDeepResearch(true)}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-white bg-[#9E1B32] rounded-md cursor-pointer"
+                    >
+                      <Play className="w-3.5 h-3.5" />
+                      Aprobar y ejecutar
+                    </button>
+                  )}
                   <button
                     type="button"
-                    onClick={() => void startDeepResearch(true)}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-white bg-[#9E1B32] hover:bg-[#801528] rounded-md whitespace-nowrap shrink-0 cursor-pointer"
+                    onClick={() => void startDeepResearch(false)}
+                    disabled={deepBusy || !deepPrompt.trim()}
+                    className="inline-flex items-center gap-2 px-5 py-2 text-sm font-medium text-white bg-[#162B4D] disabled:opacity-50 rounded-md cursor-pointer"
                   >
-                    <Play className="w-3.5 h-3.5" />
-                    Aprobar y ejecutar plan
+                    <Search className="w-4 h-4" />
+                    {deepBusy ? "Investigando..." : "Iniciar investigación"}
                   </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => void startDeepResearch(false)}
-                  disabled={deepBusy || !deepPrompt.trim()}
-                  className="inline-flex items-center gap-2 px-5 py-2 text-sm font-medium text-white bg-[#162B4D] hover:bg-[#0F1F3A] disabled:opacity-50 rounded-md whitespace-nowrap shrink-0 cursor-pointer"
-                >
-                  <Search className="w-4 h-4" />
-                  {deepBusy ? "Investigando..." : "Iniciar investigación profunda"}
-                </button>
-              </div>
-            </div>
-
-            {deepError && (
-              <p className="text-xs text-[#9E1B32] bg-[#FDF2F4] border border-[#F5C2CB] px-3 py-2 rounded-md">
-                {deepError}
-              </p>
-            )}
-          </div>
-
-          {(deepStatus || deepThoughts.length > 0 || deepQueries.length > 0 || deepReport) && (
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-              <div className="lg:col-span-8 bg-white border border-[#E5E7EB] p-6 space-y-4">
-                <div className="flex items-center justify-between border-b border-[#E5E7EB] pb-2">
-                  <h2 className="text-sm font-semibold text-[#111827]">Informe de investigación</h2>
-                  <span className="text-xs font-mono text-[#4B5563]">
-                    Estado: {deepStatus || "pendiente"}
-                  </span>
                 </div>
-                {deepReport ? (
-                  <MarkdownContent content={deepReport} />
-                ) : (
-                  <p className="text-sm text-[#6B7280]">
-                    El agente está planificando y consultando fuentes. Este proceso puede demorar
-                    varios minutos.
-                  </p>
-                )}
               </div>
+              {deepError && (
+                <p className="text-xs text-[#9E1B32] bg-[#FDF2F4] border border-[#F5C2CB] px-3 py-2 rounded-md">
+                  {deepError}
+                </p>
+              )}
+            </div>
+          )}
 
-              <aside className="lg:col-span-4 space-y-4">
-                {deepQueries.length > 0 && (
-                  <div className="bg-white border border-[#E5E7EB] p-4 space-y-2">
-                    <h3 className="text-xs font-semibold text-[#111827]">Búsquedas ejecutadas</h3>
-                    <ul className="space-y-1 text-xs text-[#4B5563] list-disc list-inside">
-                      {deepQueries.map((q, i) => (
-                        <li key={i}>{q}</li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
-
-                {deepThoughts.length > 0 && (
-                  <div className="bg-white border border-[#E5E7EB] p-4 space-y-2">
-                    <h3 className="text-xs font-semibold text-[#111827]">Progreso de análisis</h3>
-                    <div className="space-y-2 text-xs text-[#4B5563] leading-relaxed">
-                      {deepThoughts.slice(-4).map((t, i) => (
-                        <p key={i}>{t}</p>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                {deepSources.length > 0 && (
-                  <div className="bg-white border border-[#E5E7EB] p-4 space-y-2">
-                    <h3 className="text-xs font-semibold text-[#111827]">Fuentes</h3>
-                    <div className="space-y-1.5">
-                      {deepSources.map((s) => (
-                        <a
-                          key={s.url}
-                          href={s.url}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="block text-xs text-[#162B4D] underline truncate"
-                        >
-                          {s.title || s.url}
-                        </a>
-                      ))}
-                    </div>
-                  </div>
-                )}
-              </aside>
+          {deepReport && (
+            <div className="bg-white border border-[#E5E7EB] p-6 space-y-4">
+              <div className="flex items-center justify-between border-b border-[#E5E7EB] pb-2">
+                <h2 className="text-sm font-semibold text-[#111827]">
+                  Informe profundo ({deepStatus})
+                </h2>
+                <ExportButtons title={deepPrompt.slice(0, 60) || "Investigación profunda"} content={deepReport} />
+              </div>
+              <MarkdownContent content={deepReport} />
             </div>
           )}
         </div>
       )}
+
+      {/* Persisted Research History */}
+      <section className="space-y-3 pt-4 border-t border-[#E5E7EB]">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className="text-sm font-semibold text-[#111827]">
+            Historial de investigaciones ({researches.length})
+          </h2>
+          <input
+            value={historySearch}
+            onChange={(e) => setHistorySearch(e.target.value)}
+            placeholder="Filtrar historial..."
+            className="border border-[#D1D5DB] bg-white rounded-md px-3 py-1.5 text-xs"
+          />
+        </div>
+        <div className="bg-white border border-[#E5E7EB] divide-y divide-[#E5E7EB]">
+          {filteredHistory.length === 0 ? (
+            <p className="p-4 text-xs text-[#6B7280]">No hay investigaciones guardadas aún.</p>
+          ) : (
+            filteredHistory.map((item) => (
+              <div
+                key={item.id}
+                onClick={() => openSaved(item)}
+                className="group px-4 py-3 flex items-center justify-between gap-4 hover:bg-[#F9FAFB] cursor-pointer"
+              >
+                <div className="min-w-0">
+                  <p className="text-xs font-medium text-[#111827] truncate">{item.title}</p>
+                  <p className="text-[11px] text-[#6B7280]">
+                    {item.mode === "deep" ? "Deep Research" : "Web fundamentada"} ·{" "}
+                    {formatShortDate(item.updatedAt)}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  aria-label="Eliminar investigación"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setDeleteTarget(item);
+                  }}
+                  className="p-1 text-[#6B7280] hover:text-[#9E1B32] opacity-0 group-hover:opacity-100 cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            ))
+          )}
+        </div>
+      </section>
+
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        title="¿Eliminar esta investigación?"
+        description={`Se eliminará «${deleteTarget?.title ?? ""}» de tu historial.`}
+        onConfirm={() => {
+          if (deleteTarget) onDeleteResearch?.(deleteTarget.id);
+          setDeleteTarget(null);
+        }}
+        onCancel={() => setDeleteTarget(null)}
+      />
     </div>
   );
 }

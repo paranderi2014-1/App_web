@@ -144,10 +144,12 @@ export function formatGeminiError(err: any): { status: number; message: string; 
     };
   }
 
+  console.error("[Gemini Upstream Error]", { status, snippet: rawMessage.slice(0, 240) });
   return {
     status: status >= 400 && status < 600 ? status : 500,
     code: "UPSTREAM_ERROR",
-    message: rawMessage.slice(0, 400),
+    message:
+      "Ocurrió un error al procesar la solicitud con el servicio de IA. Intenta nuevamente en unos momentos.",
   };
 }
 

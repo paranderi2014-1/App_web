@@ -1,0 +1,45 @@
+rules_version = '2';
+
+service firebase.storage {
+  match /b/{bucket}/o {
+    // Default deny everything
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+
+    function isVerifiedOwner(userId) {
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && request.auth.uid == userId;
+    }
+
+    function isAllowedDocumentType() {
+      return request.resource.contentType.matches('^application/pdf$')
+        || request.resource.contentType.matches('^application/vnd\\.openxmlformats-officedocument\\.(wordprocessingml\\.document|spreadsheetml\\.sheet|presentationml\\.presentation)$')
+        || request.resource.contentType.matches('^text/(plain|csv)$');
+    }
+
+    // User-isolated uploaded legal expedientes (max 20 MB)
+    match /users/{userId}/documents/{docId}/{fileName} {
+      allow read: if isVerifiedOwner(userId);
+      allow create, update: if isVerifiedOwner(userId)
+        && docId.size() >= 1 && docId.size() <= 128
+        && fileName.size() >= 1 && fileName.size() <= 160
+        && request.resource.size > 0
+        && request.resource.size <= 20 * 1024 * 1024
+        && isAllowedDocumentType();
+      allow delete: if isVerifiedOwner(userId);
+    }
+
+    // User-isolated generated legal diagrams/visuals (max 10 MB, PNG/JPEG/WebP)
+    match /users/{userId}/visuals/{fileName} {
+      allow read: if isVerifiedOwner(userId);
+      allow create, update: if isVerifiedOwner(userId)
+        && fileName.size() >= 1 && fileName.size() <= 160
+        && request.resource.size > 0
+        && request.resource.size <= 10 * 1024 * 1024
+        && request.resource.contentType.matches('^image/(png|jpeg|webp)$');
+      allow delete: if isVerifiedOwner(userId);
+    }
+  }
+}

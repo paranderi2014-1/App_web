@@ -147,4 +147,16 @@
   body {
     background: #FFFFFF !important;
   }
+  body:has(#lex-print-root) > *:not(#lex-print-root) {
+    display: none !important;
+  }
+  #lex-print-root {
+    display: block !important;
+    position: static !important;
+    width: 100% !important;
+    background: #FFFFFF !important;
+    color: #111827 !important;
+    padding: 0 !important;
+    margin: 0 !important;
+  }
 }

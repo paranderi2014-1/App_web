@@ -1,0 +1,12 @@
+{
+  "projectId": "lexia-paraguay-saas",
+  "appId": "1:310370623954:web:8f8f4392bd8af52a40280b",
+  "apiKey": "AIzaSyCw8XPBByy376dKfqKHF1b5ODfDmK16Xr4",
+  "authDomain": "lexia-paraguay-saas.firebaseapp.com",
+  "firestoreDatabaseId": "(default)",
+  "storageBucket": "lexia-paraguay-saas.firebasestorage.app",
+  "messagingSenderId": "310370623954",
+  "measurementId": "G-9V1JSC2V2V",
+  "oAuthClientId": "",
+  "recaptchaSiteKey": ""
+}

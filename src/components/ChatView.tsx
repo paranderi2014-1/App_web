@@ -1,21 +1,35 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Check,
   Copy,
+  Edit2,
   ExternalLink,
   Globe,
   Plus,
+  Search,
   Send,
   Trash2,
 } from "lucide-react";
-import type { ChatMessage, ChatThread, CitationSource } from "../types.ts";
-import { MarkdownContent } from "./MarkdownContent.tsx";
+import type { ChatMessage, ChatThread, CitationSource, ServerCapabilities } from "../types.ts";
+import { authenticatedFetch } from "../utils/api.ts";
 import { formatShortDate } from "../utils/storage.ts";
+import { ConfirmDialog } from "./ConfirmDialog.tsx";
+import { ExportButtons } from "./ExportButtons.tsx";
+import { MarkdownContent } from "./MarkdownContent.tsx";
 
 interface ChatViewProps {
   threads: ChatThread[];
-  onChangeThreads: (threads: ChatThread[]) => void;
+  onChangeThreads: (updater: ChatThread[] | ((prev: ChatThread[]) => ChatThread[])) => void;
   onSendToDraft?: (text: string, title: string) => void;
+  onPersistThread?: (thread: ChatThread) => void;
+  onDeleteThread?: (threadId: string) => void;
+  onRenameThread?: (threadId: string, title: string) => void;
+  onLoadMessages?: (threadId: string) => Promise<ChatMessage[]>;
+  onLoadMore?: () => void;
+  hasMore?: boolean;
+  isAuthenticated: boolean;
+  onRequireSignIn?: () => void;
+  capabilities?: ServerCapabilities;
 }
 
 const LEGAL_ROLES = [
@@ -28,10 +42,10 @@ const LEGAL_ROLES = [
   { id: "administrativo", label: "Contrataciones (7021)" },
 ];
 
-const MODEL_MODES = [
-  { id: "gemini-helium", label: "Estándar (Helium)" },
-  { id: "gemini-3.5-flash-lite", label: "Rápido (Flash Lite)" },
-  { id: "gemini-4-carbon", label: "Pensamiento Alto (Carbon)" },
+const ALL_MODEL_MODES = [
+  { id: "gemini-helium", label: "Estándar (Helium)", paid: false },
+  { id: "gemini-3.5-flash-lite", label: "Rápido (Flash Lite)", paid: false },
+  { id: "gemini-4-carbon", label: "Pensamiento Alto (Carbon)", paid: true },
 ];
 
 const SUGGESTED_PROMPTS = [
@@ -41,19 +55,89 @@ const SUGGESTED_PROMPTS = [
   "¿Qué cláusulas abusivas son nulas en contratos de adhesión según la Ley 1334/98 de Defensa del Consumidor?",
 ];
 
-export function ChatView({ threads, onChangeThreads, onSendToDraft }: ChatViewProps) {
+export function ChatView({
+  threads,
+  onChangeThreads,
+  onSendToDraft,
+  onPersistThread,
+  onDeleteThread,
+  onRenameThread,
+  onLoadMessages,
+  onLoadMore,
+  hasMore,
+  isAuthenticated,
+  onRequireSignIn,
+  capabilities,
+}: ChatViewProps) {
   const [activeId, setActiveId] = useState<string>(() => threads[0]?.id ?? "");
   const [role, setRole] = useState<string>("general");
   const [model, setModel] = useState<string>("gemini-helium");
   const [useSearch, setUseSearch] = useState<boolean>(true);
   const [input, setInput] = useState<string>("");
   const [streaming, setStreaming] = useState<boolean>(false);
+  const [loadingMsgs, setLoadingMsgs] = useState<boolean>(false);
   const [error, setError] = useState<string>("");
   const [copiedId, setCopiedId] = useState<string>("");
+  const [searchText, setSearchText] = useState("");
+  const [deleteTarget, setDeleteTarget] = useState<ChatThread | null>(null);
+  const [renamingId, setRenamingId] = useState<string>("");
+  const [renameValue, setRenameValue] = useState<string>("");
   const bottomRef = useRef<HTMLDivElement>(null);
+
+  // Keep fresh ref to avoid stale closure overwrites during SSE streaming
+  const threadsRef = useRef<ChatThread[]>(threads);
+  threadsRef.current = threads;
+
+  const availableModels = useMemo(() => {
+    const allowPaid = Boolean(capabilities?.paidModelsEnabled);
+    return ALL_MODEL_MODES.filter((m) => !m.paid || allowPaid);
+  }, [capabilities?.paidModelsEnabled]);
+
+  useEffect(() => {
+    if (!availableModels.some((m) => m.id === model)) {
+      setModel("gemini-helium");
+    }
+  }, [availableModels, model]);
+
+  const filteredThreads = useMemo(() => {
+    const q = searchText.trim().toLowerCase();
+    if (!q) return threads;
+    return threads.filter(
+      (t) => t.title.toLowerCase().includes(q) || t.role.toLowerCase().includes(q)
+    );
+  }, [threads, searchText]);
 
   const activeThread = threads.find((t) => t.id === activeId) ?? null;
   const messages = activeThread?.messages ?? [];
+
+  // Lazy load messages for active thread when authenticated (eliminates N+1)
+  useEffect(() => {
+    if (!activeId || !onLoadMessages) return;
+    const current = threadsRef.current.find((t) => t.id === activeId);
+    if (!current || current.messagesLoaded || current.messages.length > 0) return;
+
+    let cancelled = false;
+    setLoadingMsgs(true);
+    void onLoadMessages(activeId)
+      .then((loaded) => {
+        if (cancelled) return;
+        onChangeThreads((prev) =>
+          prev.map((t) =>
+            t.id === activeId ? { ...t, messages: loaded, messagesLoaded: true } : t
+          )
+        );
+      })
+      .catch(() => {
+        if (!cancelled) setError("No se pudieron cargar los mensajes de esta conversación.");
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingMsgs(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [activeId, onLoadMessages, onChangeThreads]);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -65,15 +149,30 @@ export function ChatView({ threads, onChangeThreads, onSendToDraft }: ChatViewPr
     setInput("");
   };
 
-  const deleteThread = (id: string) => {
-    const next = threads.filter((t) => t.id !== id);
-    onChangeThreads(next);
+  const confirmDeleteThread = () => {
+    if (!deleteTarget) return;
+    const id = deleteTarget.id;
+    onChangeThreads((prev) => prev.filter((t) => t.id !== id));
+    onDeleteThread?.(id);
     if (activeId === id) {
-      setActiveId(next[0]?.id ?? "");
+      const next = threadsRef.current.find((t) => t.id !== id);
+      setActiveId(next?.id ?? "");
     }
+    setDeleteTarget(null);
   };
 
-  const copyMessage = async (id: string, text: string) => {
+  const submitRename = (id: string) => {
+    const clean = renameValue.trim();
+    if (!clean) {
+      setRenamingId("");
+      return;
+    }
+    onChangeThreads((prev) => prev.map((t) => (t.id === id ? { ...t, title: clean } : t)));
+    onRenameThread?.(id, clean);
+    setRenamingId("");
+  };
+
+  const handleCopy = async (id: string, text: string) => {
     try {
       await navigator.clipboard.writeText(text);
       setCopiedId(id);
@@ -83,58 +182,70 @@ export function ChatView({ threads, onChangeThreads, onSendToDraft }: ChatViewPr
     }
   };
 
-  const handleSend = async (overridePrompt?: string) => {
-    const prompt = (overridePrompt ?? input).trim();
-    if (!prompt || streaming) return;
+  const handleSend = async (promptOverride?: string) => {
+    const content = (promptOverride ?? input).trim();
+    if (!content || streaming) return;
+    if (!isAuthenticated) {
+      setError("Inicia sesión con Google para consultar al asistente jurídico.");
+      onRequireSignIn?.();
+      return;
+    }
 
     setError("");
     setInput("");
+    setStreaming(true);
 
     const now = new Date().toISOString();
     const userMsg: ChatMessage = {
-      id: `u-${Date.now()}`,
+      id: `m-u-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       role: "user",
-      content: prompt,
+      content,
       timestamp: now,
     };
 
-    const assistantMsgId = `a-${Date.now() + 1}`;
+    const assistantMsgId = `m-a-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     const assistantMsg: ChatMessage = {
       id: assistantMsgId,
       role: "assistant",
       content: "",
       timestamp: now,
       model,
-      sources: [],
-      thought: "",
     };
 
     let targetThreadId = activeId;
-    let updatedThreads: ChatThread[];
+    const baseThreads = threadsRef.current;
+    const currentThread = baseThreads.find((t) => t.id === targetThreadId) ?? null;
 
-    if (!activeThread) {
+    if (!currentThread) {
       targetThreadId = `t-${Date.now()}`;
       const newThread: ChatThread = {
         id: targetThreadId,
-        title: prompt.slice(0, 62),
+        title: content.slice(0, 64) + (content.length > 64 ? "…" : ""),
         role,
         updatedAt: now,
+        messageCount: 2,
         messages: [userMsg, assistantMsg],
+        messagesLoaded: true,
       };
-      updatedThreads = [newThread, ...threads];
+      onChangeThreads((prev) => [newThread, ...prev]);
       setActiveId(targetThreadId);
     } else {
-      updatedThreads = threads.map((t) =>
-        t.id === activeThread.id
-          ? { ...t, updatedAt: now, role, messages: [...t.messages, userMsg, assistantMsg] }
-          : t
+      onChangeThreads((prev) =>
+        prev.map((t) =>
+          t.id === targetThreadId
+            ? {
+                ...t,
+                updatedAt: now,
+                messages: [...t.messages, userMsg, assistantMsg],
+                messageCount: t.messages.length + 2,
+                messagesLoaded: true,
+              }
+            : t
+        )
       );
     }
 
-    onChangeThreads(updatedThreads);
-    setStreaming(true);
-
-    const historyPayload = [...messages, userMsg].map((m) => ({
+    const historyPayload = [...(currentThread?.messages ?? []), userMsg].map((m) => ({
       role: m.role,
       content: m.content,
     }));
@@ -143,9 +254,10 @@ export function ChatView({ threads, onChangeThreads, onSendToDraft }: ChatViewPr
     let accumulatedThought = "";
     let collectedSources: CitationSource[] = [];
 
+    // Functional state update guarantees concurrent thread additions/deletions are NEVER clobbered
     const updateAssistant = () => {
-      onChangeThreads(
-        updatedThreads.map((t) => {
+      onChangeThreads((prev) =>
+        prev.map((t) => {
           if (t.id !== targetThreadId) return t;
           return {
             ...t,
@@ -166,7 +278,7 @@ export function ChatView({ threads, onChangeThreads, onSendToDraft }: ChatViewPr
     };
 
     try {
-      const response = await fetch("/api/chat", {
+      const response = await authenticatedFetch("/api/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -190,7 +302,6 @@ export function ChatView({ threads, onChangeThreads, onSendToDraft }: ChatViewPr
         const { done, value } = await reader.read();
         if (done) break;
         buffer += decoder.decode(value, { stream: true });
-
         const chunks = buffer.split("\n\n");
         buffer = chunks.pop() ?? "";
 
@@ -223,13 +334,30 @@ export function ChatView({ threads, onChangeThreads, onSendToDraft }: ChatViewPr
       if (!accumulatedText.trim()) {
         throw new Error("No se recibió texto de respuesta del modelo.");
       }
+
+      const latest = threadsRef.current.find((t) => t.id === targetThreadId);
+      if (latest) {
+        const finalized: ChatThread = {
+          ...latest,
+          updatedAt: new Date().toISOString(),
+          messages: latest.messages.map((m) =>
+            m.id === assistantMsgId
+              ? {
+                  ...m,
+                  content: accumulatedText,
+                  thought: accumulatedThought || undefined,
+                  sources: collectedSources.length > 0 ? collectedSources : undefined,
+                }
+              : m
+          ),
+        };
+        onPersistThread?.(finalized);
+      }
     } catch (err: any) {
-      const msg = err?.message || "No se pudo completar la consulta.";
-      setError(msg);
+      setError(err?.message || "No se pudo completar la consulta.");
       if (!accumulatedText.trim()) {
-        // Remove empty assistant placeholder
-        onChangeThreads(
-          updatedThreads
+        onChangeThreads((prev) =>
+          prev
             .map((t) =>
               t.id === targetThreadId
                 ? { ...t, messages: t.messages.filter((m) => m.id !== assistantMsgId) }
@@ -243,32 +371,51 @@ export function ChatView({ threads, onChangeThreads, onSendToDraft }: ChatViewPr
     }
   };
 
+  const threadExportText = useMemo(() => {
+    if (!activeThread) return "";
+    return activeThread.messages
+      .map((m) => `${m.role === "user" ? "CONSULTA" : "LEX IA PARAGUAY"}:\n${m.content}`)
+      .join("\n\n---\n\n");
+  }, [activeThread]);
+
   return (
-    <div className="mx-auto max-w-6xl grid grid-cols-1 lg:grid-cols-12 gap-5 h-[calc(100vh-110px)] min-h-[600px]">
-      {/* Thread History Panel */}
-      <aside className="lg:col-span-3 bg-white border border-[#E5E7EB] flex flex-col overflow-hidden">
-        <div className="p-4 border-b border-[#E5E7EB] flex items-center justify-between gap-2">
-          <h2 className="text-sm font-semibold text-[#111827] whitespace-nowrap">Conversaciones</h2>
+    <div className="mx-auto max-w-6xl grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+      {/* Threads Column */}
+      <aside className="lg:col-span-3 space-y-3">
+        <div className="flex items-center justify-between">
+          <h2 className="text-sm font-semibold text-[#111827]">Conversaciones</h2>
           <button
             type="button"
             onClick={createNewThread}
-            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-[#162B4D] hover:bg-[#EEF2F7] rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="inline-flex items-center gap-1 text-xs font-medium text-[#162B4D] hover:underline cursor-pointer"
           >
             <Plus className="w-3.5 h-3.5" />
             Nueva
           </button>
         </div>
 
-        <div className="flex-1 overflow-y-auto divide-y divide-[#E5E7EB]">
-          {threads.length === 0 ? (
+        <div className="relative">
+          <Search className="w-3.5 h-3.5 text-[#9CA3AF] absolute left-2.5 top-2.5" />
+          <input
+            value={searchText}
+            onChange={(e) => setSearchText(e.target.value)}
+            placeholder="Buscar consultas..."
+            className="w-full pl-8 pr-3 py-1.5 text-xs border border-[#D1D5DB] bg-white rounded-md"
+          />
+        </div>
+
+        <div className="bg-white border border-[#E5E7EB] divide-y divide-[#E5E7EB] max-h-[540px] overflow-y-auto">
+          {filteredThreads.length === 0 ? (
             <p className="p-4 text-xs text-[#6B7280] leading-relaxed">
-              Las consultas jurídicas que realices quedarán archivadas aquí automáticamente.
+              {threads.length === 0
+                ? "Tus consultas jurídicas se guardarán aquí automáticamente."
+                : "No hay conversaciones que coincidan con la búsqueda."}
             </p>
           ) : (
-            threads.map((t) => (
+            filteredThreads.map((t) => (
               <div
                 key={t.id}
-                className={`group flex items-center justify-between gap-2 px-4 py-3 cursor-pointer transition-colors ${
+                className={`group flex items-start justify-between gap-2 px-3.5 py-3 transition-colors cursor-pointer ${
                   t.id === activeId ? "bg-[#EEF2F7]" : "hover:bg-[#F9FAFB]"
                 }`}
                 onClick={() => {
@@ -277,103 +424,159 @@ export function ChatView({ threads, onChangeThreads, onSendToDraft }: ChatViewPr
                   setError("");
                 }}
               >
-                <div className="min-w-0">
-                  <p className="text-xs font-medium text-[#111827] truncate">{t.title}</p>
-                  <p className="mt-0.5 text-[11px] text-[#6B7280] tabular-nums">
-                    {formatShortDate(t.updatedAt)} · {t.messages.length} msgs
+                <div className="min-w-0 flex-1">
+                  {renamingId === t.id ? (
+                    <input
+                      autoFocus
+                      value={renameValue}
+                      onClick={(e) => e.stopPropagation()}
+                      onChange={(e) => setRenameValue(e.target.value)}
+                      onBlur={() => submitRename(t.id)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") submitRename(t.id);
+                        if (e.key === "Escape") setRenamingId("");
+                      }}
+                      className="w-full text-xs border border-[#162B4D] rounded px-1.5 py-0.5 bg-white"
+                    />
+                  ) : (
+                    <p className="text-xs font-medium text-[#111827] truncate">{t.title}</p>
+                  )}
+                  <p className="mt-0.5 text-[11px] text-[#6B7280]">
+                    {LEGAL_ROLES.find((r) => r.id === t.role)?.label ?? "General"} ·{" "}
+                    {formatShortDate(t.updatedAt)}
                   </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    deleteThread(t.id);
-                  }}
-                  title="Eliminar conversación"
-                  className="p-1 text-[#6B7280] hover:text-[#9E1B32] opacity-60 group-hover:opacity-100 shrink-0 cursor-pointer"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                </button>
+                <div className="flex items-center gap-0.5 shrink-0 opacity-0 group-hover:opacity-100">
+                  <button
+                    type="button"
+                    aria-label="Renombrar conversación"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setRenamingId(t.id);
+                      setRenameValue(t.title);
+                    }}
+                    className="p-1 text-[#6B7280] hover:text-[#162B4D] cursor-pointer"
+                  >
+                    <Edit2 className="w-3 h-3" />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Eliminar conversación"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setDeleteTarget(t);
+                    }}
+                    className="p-1 text-[#6B7280] hover:text-[#9E1B32] cursor-pointer"
+                  >
+                    <Trash2 className="w-3 h-3" />
+                  </button>
+                </div>
               </div>
             ))
           )}
         </div>
+
+        {hasMore && onLoadMore && (
+          <button
+            type="button"
+            onClick={onLoadMore}
+            className="w-full py-1.5 text-xs font-medium text-[#162B4D] border border-[#D1D5DB] bg-white hover:bg-[#F3F4F6] rounded-md cursor-pointer"
+          >
+            Cargar más conversaciones
+          </button>
+        )}
       </aside>
 
       {/* Main Chat Pane */}
-      <section className="lg:col-span-9 bg-white border border-[#E5E7EB] flex flex-col overflow-hidden">
-        {/* Controls Toolbar */}
-        <div className="px-5 py-3 border-b border-[#E5E7EB] flex flex-wrap items-center justify-between gap-3 bg-[#FAFBFC]">
-          <div className="flex flex-wrap items-center gap-3">
-            <label className="flex items-center gap-2 text-xs text-[#4B5563]">
-              <span className="whitespace-nowrap">Especialidad</span>
-              <select
-                value={role}
-                onChange={(e) => setRole(e.target.value)}
-                className="border border-[#D1D5DB] bg-white rounded-md px-2.5 py-1.5 text-xs font-medium text-[#111827] focus:outline-none focus:ring-2 focus:ring-[#162B4D]/20"
-              >
-                {LEGAL_ROLES.map((r) => (
-                  <option key={r.id} value={r.id}>
-                    {r.label}
-                  </option>
-                ))}
-              </select>
-            </label>
+      <section className="lg:col-span-9 bg-white border border-[#E5E7EB] flex flex-col min-h-[660px]">
+        <div className="px-5 py-3.5 border-b border-[#E5E7EB] flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              value={role}
+              onChange={(e) => setRole(e.target.value)}
+              className="text-xs font-medium text-[#111827] bg-[#F6F7F9] border border-[#D1D5DB] rounded-md px-2.5 py-1.5"
+              aria-label="Especialidad jurídica"
+            >
+              {LEGAL_ROLES.map((r) => (
+                <option key={r.id} value={r.id}>
+                  Área: {r.label}
+                </option>
+              ))}
+            </select>
 
-            <label className="flex items-center gap-2 text-xs text-[#4B5563]">
-              <span className="whitespace-nowrap">Modo</span>
-              <select
-                value={model}
-                onChange={(e) => setModel(e.target.value)}
-                className="border border-[#D1D5DB] bg-white rounded-md px-2.5 py-1.5 text-xs font-medium text-[#111827] focus:outline-none focus:ring-2 focus:ring-[#162B4D]/20"
-              >
-                {MODEL_MODES.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.label}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <select
+              value={model}
+              onChange={(e) => setModel(e.target.value)}
+              className="text-xs font-medium text-[#111827] bg-[#F6F7F9] border border-[#D1D5DB] rounded-md px-2.5 py-1.5"
+              aria-label="Modelo de análisis"
+            >
+              {availableModels.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.label}
+                </option>
+              ))}
+            </select>
           </div>
 
-          <button
-            type="button"
-            onClick={() => setUseSearch((v) => !v)}
-            disabled={model === "gemini-3.5-flash-lite"}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md border transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50 ${
-              useSearch && model !== "gemini-3.5-flash-lite"
-                ? "bg-[#162B4D] text-white border-[#162B4D]"
-                : "bg-white text-[#4B5563] border-[#D1D5DB] hover:bg-[#F3F4F6]"
-            }`}
-          >
-            <Globe className="w-3.5 h-3.5" />
-            Búsqueda web {useSearch && model !== "gemini-3.5-flash-lite" ? "activa" : "inactiva"}
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            {activeThread && messages.length > 0 && (
+              <ExportButtons
+                title={activeThread.title}
+                subtitle={`Área: ${activeThread.role} · Lex IA Paraguay`}
+                content={threadExportText}
+              />
+            )}
+            <label className="inline-flex items-center gap-2 text-xs text-[#4B5563] cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={useSearch && model !== "gemini-3.5-flash-lite"}
+                disabled={model === "gemini-3.5-flash-lite"}
+                onChange={(e) => setUseSearch(e.target.checked)}
+                className="rounded border-[#D1D5DB] text-[#162B4D]"
+              />
+              <Globe className="w-3.5 h-3.5 text-[#162B4D]" />
+              Web
+            </label>
+          </div>
         </div>
 
-        {/* Scrollable Message Thread */}
-        <div className="flex-1 overflow-y-auto px-5 py-6 space-y-6">
-          {messages.length === 0 ? (
+        {/* Messages Stream */}
+        <div className="flex-1 overflow-y-auto px-5 sm:px-7 py-6 space-y-6">
+          {loadingMsgs ? (
+            <p className="text-sm text-[#6B7280] py-12 text-center">Cargando mensajes...</p>
+          ) : messages.length === 0 ? (
             <div className="max-w-2xl mx-auto py-8 space-y-6">
               <div className="space-y-2">
-                <h2 className="text-2xl font-semibold text-[#111827]">
-                  Consultor Jurídico Paraguayo
-                </h2>
+                <h1 className="text-2xl font-semibold text-[#111827]">
+                  Consultor jurídico paraguayo
+                </h1>
                 <p className="text-sm text-[#4B5563] leading-relaxed">
                   Formula una consulta sobre legislación, jurisprudencia, contratos, plazos
-                  procesales o cumplimiento normativo en Paraguay. Activa la búsqueda web para
-                  contrastar normativa reciente en fuentes oficiales.
+                  procesales o derecho tributario en Paraguay. Las respuestas citan artículos y
+                  fuentes oficiales cuando corresponde.
                 </p>
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                {SUGGESTED_PROMPTS.map((q) => (
+              {!isAuthenticated && (
+                <div className="border border-[#F5C2CB] bg-[#FDF2F4] p-4 rounded-md text-xs text-[#9E1B32] flex flex-wrap items-center justify-between gap-3">
+                  <span>Inicia sesión con Google para habilitar las consultas con IA.</span>
                   <button
-                    key={q}
                     type="button"
-                    onClick={() => void handleSend(q)}
-                    className="text-left p-4 border border-[#E5E7EB] hover:border-[#162B4D] bg-[#FAFBFC] hover:bg-white transition-colors text-xs text-[#1F2937] leading-relaxed cursor-pointer"
+                    onClick={onRequireSignIn}
+                    className="px-3 py-1.5 bg-[#162B4D] text-white rounded-md cursor-pointer"
                   >
-                    {q}
+                    Iniciar sesión
+                  </button>
+                </div>
+              )}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {SUGGESTED_PROMPTS.map((p) => (
+                  <button
+                    key={p}
+                    type="button"
+                    onClick={() => void handleSend(p)}
+                    className="text-left p-4 border border-[#E5E7EB] hover:border-[#162B4D] bg-[#F9FAFB] transition-colors text-xs text-[#374151] leading-relaxed cursor-pointer"
+                  >
+                    {p}
                   </button>
                 ))}
               </div>
@@ -382,44 +585,48 @@ export function ChatView({ threads, onChangeThreads, onSendToDraft }: ChatViewPr
             messages.map((msg) => (
               <div
                 key={msg.id}
-                className={msg.role === "user" ? "flex justify-end" : "flex justify-start"}
+                className={
+                  msg.role === "user"
+                    ? "ml-auto max-w-2xl bg-[#EEF2F7] text-[#111827] px-4 py-3 rounded-md text-[14px] leading-relaxed"
+                    : "max-w-3xl space-y-3"
+                }
               >
-                {msg.role === "user" ? (
-                  <div className="max-w-2xl bg-[#162B4D] text-white px-4 py-3 text-sm leading-relaxed rounded-md">
-                    {msg.content}
-                  </div>
-                ) : (
-                  <div className="w-full max-w-3xl space-y-3 border-b border-[#E5E7EB] pb-5">
-                    <div className="flex items-center justify-between gap-2 text-xs text-[#6B7280]">
-                      <span>
+                {msg.role === "assistant" ? (
+                  <>
+                    <div className="flex items-center justify-between gap-3 border-b border-[#F3F4F6] pb-1.5">
+                      <span className="text-xs font-medium text-[#162B4D]">
                         Lex IA Paraguay
-                        {msg.model ? ` · ${msg.model}` : ""}
+                        {msg.model && (
+                          <span className="ml-2 font-mono text-[11px] text-[#6B7280]">
+                            {msg.model}
+                          </span>
+                        )}
                       </span>
                       {msg.content && (
                         <div className="flex items-center gap-3">
                           {onSendToDraft && (
                             <button
                               type="button"
-                              onClick={() => onSendToDraft(msg.content, "Dictamen desde consulta")}
-                              className="hover:text-[#162B4D] transition-colors cursor-pointer"
+                              onClick={() =>
+                                onSendToDraft(msg.content, activeThread?.title ?? "Borrador legal")
+                              }
+                              className="text-[11px] font-medium text-[#162B4D] hover:underline cursor-pointer"
                             >
                               Pasar a Redactor
                             </button>
                           )}
                           <button
                             type="button"
-                            onClick={() => void copyMessage(msg.id, msg.content)}
-                            className="inline-flex items-center gap-1 hover:text-[#162B4D] transition-colors cursor-pointer"
+                            onClick={() => void handleCopy(msg.id, msg.content)}
+                            className="inline-flex items-center gap-1 text-[11px] text-[#6B7280] hover:text-[#111827] cursor-pointer"
                           >
                             {copiedId === msg.id ? (
                               <>
-                                <Check className="w-3.5 h-3.5" />
-                                Copiado
+                                <Check className="w-3 h-3" /> Copiado
                               </>
                             ) : (
                               <>
-                                <Copy className="w-3.5 h-3.5" />
-                                Copiar
+                                <Copy className="w-3 h-3" /> Copiar
                               </>
                             )}
                           </button>
@@ -428,8 +635,8 @@ export function ChatView({ threads, onChangeThreads, onSendToDraft }: ChatViewPr
                     </div>
 
                     {msg.thought && (
-                      <details className="text-xs text-[#4B5563] bg-[#F9FAFB] border border-[#E5E7EB] p-3 rounded-md">
-                        <summary className="cursor-pointer font-medium text-[#162B4D]">
+                      <details className="bg-[#F9FAFB] border border-[#E5E7EB] px-3.5 py-2 text-xs text-[#4B5563]">
+                        <summary className="cursor-pointer font-medium text-[#374151]">
                           Ver razonamiento jurídico
                         </summary>
                         <p className="mt-2 whitespace-pre-wrap leading-relaxed">{msg.thought}</p>
@@ -439,12 +646,14 @@ export function ChatView({ threads, onChangeThreads, onSendToDraft }: ChatViewPr
                     {msg.content ? (
                       <MarkdownContent content={msg.content} />
                     ) : (
-                      <p className="text-sm text-[#6B7280]">Analizando fundamentos legales...</p>
+                      <p className="text-sm text-[#6B7280]">Analizando normativa paraguaya...</p>
                     )}
 
                     {msg.sources && msg.sources.length > 0 && (
-                      <div className="pt-2 space-y-1.5">
-                        <p className="text-xs font-medium text-[#4B5563]">Fuentes consultadas</p>
+                      <div className="pt-2 border-t border-[#E5E7EB] space-y-1.5">
+                        <p className="text-[11px] font-medium text-[#6B7280]">
+                          Fuentes consultadas:
+                        </p>
                         <div className="flex flex-wrap gap-x-4 gap-y-1">
                           {msg.sources.map((src) => (
                             <a
@@ -452,18 +661,18 @@ export function ChatView({ threads, onChangeThreads, onSendToDraft }: ChatViewPr
                               href={src.url}
                               target="_blank"
                               rel="noopener noreferrer"
-                              className="inline-flex items-center gap-1 text-xs text-[#162B4D] underline underline-offset-2 hover:text-[#9E1B32]"
+                              className="inline-flex items-center gap-1 text-xs text-[#162B4D] hover:text-[#9E1B32] underline"
                             >
-                              <span className="truncate max-w-[260px]">
-                                {src.title || src.url.replace(/^https?:\/\//, "")}
-                              </span>
+                              {src.title || src.url.replace(/^https?:\/\//, "").slice(0, 42)}
                               <ExternalLink className="w-3 h-3 shrink-0" />
                             </a>
                           ))}
                         </div>
                       </div>
                     )}
-                  </div>
+                  </>
+                ) : (
+                  <p className="whitespace-pre-wrap">{msg.content}</p>
                 )}
               </div>
             ))
@@ -477,15 +686,15 @@ export function ChatView({ threads, onChangeThreads, onSendToDraft }: ChatViewPr
           </div>
         )}
 
-        {/* Composer */}
         <form
           onSubmit={(e) => {
             e.preventDefault();
             void handleSend();
           }}
-          className="p-4 border-t border-[#E5E7EB] bg-[#FAFBFC] flex items-end gap-3"
+          className="p-4 border-t border-[#E5E7EB] bg-[#F9FAFB] flex items-end gap-3"
         >
           <textarea
+            rows={2}
             value={input}
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={(e) => {
@@ -494,9 +703,8 @@ export function ChatView({ threads, onChangeThreads, onSendToDraft }: ChatViewPr
                 void handleSend();
               }
             }}
-            rows={2}
-            placeholder="Describe tu consulta jurídica, caso o norma paraguaya (Enter para enviar)..."
-            className="flex-1 resize-none border border-[#D1D5DB] bg-white rounded-md px-3.5 py-2.5 text-sm text-[#111827] placeholder:text-[#9CA3AF] focus:outline-none focus:ring-2 focus:ring-[#162B4D]/20"
+            placeholder="Escribe tu consulta jurídica sobre derecho paraguayo..."
+            className="flex-1 resize-none border border-[#D1D5DB] bg-white rounded-md px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#162B4D]/20 focus:border-[#162B4D]"
           />
           <button
             type="submit"
@@ -508,6 +716,14 @@ export function ChatView({ threads, onChangeThreads, onSendToDraft }: ChatViewPr
           </button>
         </form>
       </section>
+
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        title="¿Eliminar esta conversación?"
+        description={`Se eliminará «${deleteTarget?.title ?? ""}» junto con todos sus mensajes.`}
+        onConfirm={confirmDeleteThread}
+        onCancel={() => setDeleteTarget(null)}
+      />
     </div>
   );
 }

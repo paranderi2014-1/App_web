@@ -7,7 +7,63 @@ export type AppView =
   | "search"
   | "voice"
   | "visuals"
-  | "calculators";
+  | "calculators"
+  | "account";
+
+export type OrgRole = "owner" | "admin" | "abogado" | "asistente" | "lectura";
+export type SubscriptionPlan = "gratuito" | "profesional" | "estudio";
+
+export interface Organization {
+  id: string;
+  name: string;
+  ownerId: string;
+  plan: SubscriptionPlan;
+  memberCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface OrgMember {
+  uid: string;
+  email: string;
+  displayName: string;
+  role: OrgRole;
+  joinedAt: string;
+}
+
+export interface AuditLogEntry {
+  id: string;
+  actorUid: string;
+  actorEmail: string;
+  action: string;
+  resourceType: string;
+  resourceId: string;
+  details?: string;
+  createdAt: string;
+}
+
+export interface UsageSummary {
+  monthKey: string;
+  chatRequests: number;
+  documentAnalyses: number;
+  draftGenerations: number;
+  researchQueries: number;
+  semanticSearches: number;
+  voiceMinutes: number;
+  imageGenerations: number;
+  updatedAt: string;
+}
+
+export interface ServerCapabilities {
+  paidModelsEnabled: boolean;
+  models: {
+    chat: string[];
+    deepResearch: boolean;
+    imageGeneration: boolean;
+    liveVoice: boolean;
+    semanticSearch: boolean;
+  };
+}
 
 export interface CitationSource {
   url: string;
@@ -29,7 +85,11 @@ export interface ChatThread {
   title: string;
   role: string;
   updatedAt: string;
+  messageCount?: number;
+  orgId?: string;
+  ownerId?: string;
   messages: ChatMessage[];
+  messagesLoaded?: boolean;
 }
 
 export interface DocumentRisk {
@@ -55,6 +115,13 @@ export interface DocumentAnalysis {
   recomendaciones: string[];
 }
 
+export interface DocumentQaEntry {
+  id: string;
+  q: string;
+  a: string;
+  createdAt: string;
+}
+
 export interface SavedDocumentRecord {
   id: string;
   fileName: string;
@@ -63,6 +130,11 @@ export interface SavedDocumentRecord {
   analyzedAt: string;
   analysis: DocumentAnalysis;
   extractedTextPreview?: string;
+  storagePath?: string;
+  downloadURL?: string;
+  ownerId?: string;
+  orgId?: string;
+  qaHistory?: DocumentQaEntry[];
 }
 
 export interface SavedDraft {
@@ -73,6 +145,8 @@ export interface SavedDraft {
   content: string;
   updatedAt: string;
   model?: string;
+  ownerId?: string;
+  orgId?: string;
 }
 
 export interface CustomSemanticDoc {
@@ -81,6 +155,9 @@ export interface CustomSemanticDoc {
   citation: string;
   area: string;
   summary: string;
+  updatedAt?: string;
+  ownerId?: string;
+  orgId?: string;
 }
 
 export interface SemanticResultItem {
@@ -94,4 +171,113 @@ export interface SemanticResultItem {
   sourceUrl: string;
   isCustom: boolean;
   score: number;
+}
+
+export interface SavedResearch {
+  id: string;
+  mode: "web" | "deep";
+  title: string;
+  query: string;
+  focus: string;
+  status: string;
+  report: string;
+  sources: CitationSource[];
+  thoughts?: string[];
+  interactionId?: string;
+  createdAt: string;
+  updatedAt: string;
+  ownerId?: string;
+  orgId?: string;
+}
+
+export interface SavedVisual {
+  id: string;
+  prompt: string;
+  imageSize: string;
+  aspectRatio: string;
+  model: string;
+  storagePath?: string;
+  downloadURL?: string;
+  createdAt: string;
+  ownerId?: string;
+  orgId?: string;
+}
+
+export interface VoiceTranscriptLine {
+  id: string;
+  speaker: "user" | "model";
+  text: string;
+}
+
+export interface SavedVoiceSession {
+  id: string;
+  title: string;
+  mode: "live" | "translate";
+  targetLanguage?: string;
+  voiceName?: string;
+  lines: VoiceTranscriptLine[];
+  createdAt: string;
+  updatedAt: string;
+  ownerId?: string;
+  orgId?: string;
+}
+
+export interface SavedCalculation {
+  id: string;
+  type: "laboral" | "plazos";
+  title: string;
+  inputsSummary: string;
+  resultSummary: string;
+  totalAmountPyg?: number;
+  dueDate?: string;
+  explanation?: string;
+  createdAt: string;
+  ownerId?: string;
+  orgId?: string;
+}
+
+export interface PendingSyncOp {
+  id: string;
+  kind:
+    | "chat"
+    | "chat_delete"
+    | "doc"
+    | "doc_delete"
+    | "doc_qa"
+    | "draft"
+    | "draft_delete"
+    | "corpus"
+    | "corpus_delete"
+    | "research"
+    | "research_delete"
+    | "visual"
+    | "visual_delete"
+    | "voice"
+    | "voice_delete"
+    | "calc"
+    | "calc_delete";
+  entityId: string;
+  uid: string;
+  orgId: string;
+  payload?: unknown;
+  attempts: number;
+  lastError?: string;
+  createdAt: string;
+}
+
+export interface MigrationItemFailure {
+  kind: "chat" | "doc" | "draft" | "corpus";
+  id: string;
+  title: string;
+  error: string;
+}
+
+export interface MigrationReport {
+  startedAt: string;
+  completedAt?: string;
+  totalLocal: number;
+  migrated: number;
+  skippedDuplicates: number;
+  failed: MigrationItemFailure[];
+  status: "idle" | "running" | "partial" | "completed";
 }
