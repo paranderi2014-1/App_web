@@ -59,6 +59,7 @@
 - WebSockets exigen Origin válido y primer mensaje de autenticación; el token no se transmite por query string.
 - Límites de payload, sesiones por IP/UID, duración y frecuencia de mensajes.
 - Las claves Gemini son exclusivamente de servidor y nunca deben aparecer en el bundle del cliente.
+- El último UID autenticado se conserva como marcador local al cerrar sesión; si la siguiente cuenta tiene otro UID, se termina Firestore, se limpia IndexedDB y se recarga antes de cargar sus datos.
 - Los límites de rate limiting y el registro de propiedad de Deep Research están en memoria de proceso; no son compartidos entre réplicas y el registro de Deep Research se pierde al reiniciar. No escalar horizontalmente estas funciones como si fueran persistentes hasta implementar almacenamiento compartido y probarlo.
 
 ## 6. Casos negativos obligatorios
