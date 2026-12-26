@@ -1547,30 +1547,42 @@ export async function exportAllUserCloudData(uid: string): Promise<Record<string
 export async function deleteAllUserDataAndAccount(user: User): Promise<void> {
   const uid = user.uid;
 
-  // Delete all chats + their messages
-  const chatsSnap = await getDocs(
-    query(collection(db, `users/${uid}/chats`), where("ownerId", "==", uid), limit(500))
-  );
-  for (const d of chatsSnap.docs) {
-    await deleteUserChat(uid, d.id);
+  // Delete every chat page + its messages; never stop at the first 500 records.
+  while (true) {
+    const chatsSnap = await getDocs(
+      query(collection(db, `users/${uid}/chats`), where("ownerId", "==", uid), limit(400))
+    );
+    if (chatsSnap.empty) break;
+    for (const d of chatsSnap.docs) {
+      await deleteUserChat(uid, d.id);
+    }
+    if (chatsSnap.docs.length < 400) break;
   }
 
-  // Delete all documents + QA subcollections + Storage files
-  const docsSnap = await getDocs(
-    query(collection(db, `users/${uid}/documents`), where("ownerId", "==", uid), limit(500))
-  );
-  for (const d of docsSnap.docs) {
-    const sp = d.data().storagePath;
-    await deleteUserDocument(uid, d.id, typeof sp === "string" ? sp : undefined);
+  // Delete every document page, its QA subcollection, and any referenced Storage file.
+  while (true) {
+    const docsSnap = await getDocs(
+      query(collection(db, `users/${uid}/documents`), where("ownerId", "==", uid), limit(400))
+    );
+    if (docsSnap.empty) break;
+    for (const d of docsSnap.docs) {
+      const sp = d.data().storagePath;
+      await deleteUserDocument(uid, d.id, typeof sp === "string" ? sp : undefined);
+    }
+    if (docsSnap.docs.length < 400) break;
   }
 
-  // Delete visuals + Storage files
-  const visSnap = await getDocs(
-    query(collection(db, `users/${uid}/visuals`), where("ownerId", "==", uid), limit(500))
-  );
-  for (const d of visSnap.docs) {
-    const sp = d.data().storagePath;
-    await deleteUserVisual(uid, d.id, typeof sp === "string" ? sp : undefined);
+  // Delete every visual page and its optional Storage file.
+  while (true) {
+    const visSnap = await getDocs(
+      query(collection(db, `users/${uid}/visuals`), where("ownerId", "==", uid), limit(400))
+    );
+    if (visSnap.empty) break;
+    for (const d of visSnap.docs) {
+      const sp = d.data().storagePath;
+      await deleteUserVisual(uid, d.id, typeof sp === "string" ? sp : undefined);
+    }
+    if (visSnap.docs.length < 400) break;
   }
 
   // Delete remaining flat subcollections
