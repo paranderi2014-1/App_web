@@ -332,4 +332,47 @@ export const PARAGUAY_LEGAL_CORPUS: LegalCorpusItem[] = [
     sourceLabel: "BACN Paraguay",
     sourceUrl: "https://www.bacn.gov.py",
   },
+
+  {
+    id: "ley-7544-feriados",
+    citation: "Ley N° 7544/2025, arts. 1 a 9",
+    title: "Feriados nacionales, feriados móviles y facultad de establecer feriados adicionales",
+    area: "Derecho Público y Procesal",
+    year: "2025",
+    status: "vigente",
+    organ: "Congreso Nacional / Poder Ejecutivo / BACN",
+    statusNote: "Deroga expresamente las Leyes N° 08/90, 715/1995, 1601/2000, 1723/2001 y 4531/2011. Los feriados móviles requieren decreto anual de traslado; los asuetos son días hábiles salvo vencimiento de plazo.",
+    summary:
+      "Determina los feriados nacionales anuales, distingue feriados móviles de fechas fijas, autoriza al Poder Ejecutivo a trasladar por decreto los feriados móviles a lunes y a fijar hasta tres feriados adicionales por año. Regula asuetos y dispone su tratamiento para vencimientos de plazos. Para el cómputo de un año concreto debe verificarse el decreto anual de traslado y los feriados adicionales.",
+    sourceLabel: "BACN Paraguay",
+    sourceUrl: "https://www.bacn.gov.py/leyes-paraguayas/12908/ley-n-75442025--que-determina-los-feriados-nacionales-de-la-repblica-del-paraguay-se-establecen-los-feriados-mviles-y-se-faculta-al-poder-ejecutivo-a-instituir-otros-feriados-en-situaciones-especiales",
+  },
+  {
+    id: "decreto-6225-salario-2026",
+    citation: "Decreto N° 6.225/2026 y Resolución MTESS N° 670/2026",
+    title: "Reajuste de salarios y jornales mínimos del sector privado desde el 1 de julio de 2026",
+    area: "Laboral",
+    year: "2026",
+    status: "vigente",
+    organ: "Poder Ejecutivo / MTESS",
+    statusNote: "Reajuste general del 5%. Actividades diversas no especificadas: G. 3.044.000 mensuales y G. 117.077 jornal mínimo. Las actividades especificadas tienen tablas propias en la Resolución MTESS N° 670/2026.",
+    summary:
+      "El Decreto N° 6.225/2026 dispuso un reajuste del 5% de los sueldos y jornales mínimos del sector privado con vigencia desde el 1 de julio de 2026. La Resolución MTESS N° 670/2026 reglamenta valores por actividad y modalidad. No aplicar el valor general a actividades con salario mínimo diferenciado sin revisar la tabla oficial correspondiente.",
+    sourceLabel: "MTESS Paraguay",
+    sourceUrl: "https://www.mtess.gov.py/?p=36371",
+  },
+  {
+    id: "acordada-1870-feria-2027",
+    citation: "Acordada CSJ N° 1870/2026",
+    title: "Nómina de magistrados que prestarán servicios durante la Feria Judicial 2027",
+    area: "Organización Judicial",
+    year: "2026",
+    status: "vigente",
+    organ: "Corte Suprema de Justicia / Poder Judicial",
+    statusNote: "Disposición operativa para la Feria Judicial de enero de 2027. Se dicta en el marco de los arts. 362 y 363 de la Ley N° 879/1981 y la Acordada N° 1679/2022. No sustituye las reglas procesales sobre habilitación de días y horas.",
+    summary:
+      "Aprueba la nómina de magistrados y servicios judiciales que atenderán durante la Feria Judicial 2027. El receso judicial comprende enero; continúan los servicios y órganos de turno determinados por la Corte. Para identificar el juzgado o magistrado de turno debe consultarse la nómina oficial completa y sus eventuales actualizaciones.",
+    sourceLabel: "Poder Judicial / CSJ",
+    sourceUrl: "https://www.pj.gov.py/descargar/ID1-91_acordada_1870.pdf",
+  },
 ];
