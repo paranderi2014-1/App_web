@@ -17,7 +17,7 @@
 - Se amplió el corpus estático de 23 a 26 fichas y se reemplazaron tres enlaces raíz por fichas directas de BACN.
 - Se implementó gestión de miembros de estudios por UID: alta transaccional, cambio de rol y revocación; las invitaciones por correo y la colaboración de expedientes siguen pendientes.
 - Historial completo y trazable: commits sucesivos registrados en `main`; no se creó ninguna rama.
-- **CI PASS** en el commit `2e997201e244a89046904210d8446948d3005a07` (run #41, 26-12-2026): `npm ci`, `tsc --noEmit`, 16/16 pruebas unitarias, `vite build` y 15/15 pruebas de reglas en emuladores (12 Firestore + 3 Storage). [Ejecución verificable](https://github.com/paranderi2014-1/App_web/actions/runs/51917054958). Esto no sustituye el login Google real, las llamadas Gemini autenticadas ni el smoke test de producción.
+- **CI PASS** en el commit `4998934c82a2182dec1ca31f060e52b5e570edad` (run #43, 26-12-2026): `npm ci`, `tsc --noEmit`, 16/16 pruebas unitarias, `vite build`, smoke test del servidor en modo producción y 15/15 pruebas de reglas en emuladores (12 Firestore + 3 Storage). [Ejecución verificable](https://github.com/paranderi2014-1/App_web/actions/runs/51917305342). El smoke test usa una clave Gemini ficticia y no acredita autenticación real de Google ni llamadas facturables a Gemini.
 - **No autorizado/ejecutado**: activación de Storage, facturación, modelos pagos, publicación o cambios de datos de usuarios.
 
 ---
@@ -280,7 +280,7 @@ Existen **10 índices compuestos** (`queryScope: COLLECTION`), todos por `ownerI
 
 ### 3.7 Incompatibilidades o detalles técnicos detectados
 1. **COMPLETADO — carga de entorno**: `server.ts` inicia con `import "dotenv/config"` antes de cargar módulos que inicializan Gemini (commit `59fd739`). La carga local de `.env` ya no depende del orden tardío de `dotenv.config()`.
-2. **Script de inicio**: `start` usa `node --experimental-strip-types server.ts` (Node 22). El typecheck y build pasan en CI, pero todavía falta ejecutar el servidor en modo producción con secretos válidos y confirmar el arranque HTTP/WebSocket.
+2. **Script de inicio**: `start` usa `node --experimental-strip-types server.ts` (Node 22). El smoke test de CI confirmó el arranque en `NODE_ENV=production`, `/api/health`, corpus y rechazo 401 sin token; no se probaron secretos reales ni WebSocket autenticado.
 3. **Almacenamiento de organizaciones**: el modelo de datos actual guarda **todos los registros legales bajo `/users/{userId}/...`** con un campo `orgId`, **no** bajo `/organizations/{orgId}/...`. En consecuencia, aunque existen organizaciones, miembros y RBAC (`owner`, `admin`, `abogado`, `asistente`, `lectura`), **dos abogados del mismo estudio aún no pueden leer ni compartir expedientes entre sí** desde las reglas actuales de Firestore (las reglas de `/users/{userId}/...` bloquean todo acceso que no sea del propietario).
 
 ---
@@ -380,11 +380,11 @@ Existen **10 índices compuestos** (`queryScope: COLLECTION`), todos por `ownerI
 
 | Verificación | Resultado comprobado | Alcance / Vigencia |
 | :--- | :--- | :--- |
-| **CI GitHub Actions (commit `2e99720`, run #41)** | **PASS** | `npm ci`; `tsc --noEmit`; 16/16 unit tests; `vite build`; 15/15 reglas en emuladores (12 Firestore + 3 Storage). [Run #41](https://github.com/paranderi2014-1/App_web/actions/runs/51917054958). |
+| **CI GitHub Actions (commit `4998934`, run #43)** | **PASS** | `npm ci`; `tsc --noEmit`; 16/16 unit tests; `vite build`; smoke test de servidor en producción; 15/15 reglas en emuladores (12 Firestore + 3 Storage). [Run #43](https://github.com/paranderi2014-1/App_web/actions/runs/51917305342). |
 | **Build de producción** | **PASS** | Vite 8.4.6 generó `dist/`; advertencias no bloqueantes por `__dirname` en `vite.config.ts` y bundle JS >500 kB. |
+| **Smoke test del servidor** | **PASS** | Node 22, `NODE_ENV=production`, `/api/health` responde 200, `/api/corpus` entrega 26 fichas y `/api/chat` sin token responde 401. Se usó clave Gemini ficticia; no valida Google OAuth ni Gemini autenticado. |
 | **Pruebas E2E / Google Sign-In real / Gemini autenticado** | **NO ejecutadas / No verificables** | Requieren sesión Google interactiva, secretos válidos y entorno de ejecución conectado. |
-| **Arranque de servidor en producción** | **PENDIENTE** | `start` usa `node --experimental-strip-types server.ts`; aún falta smoke test con `NODE_ENV=production` y secretos válidos. |
-| **Compatibilidad de entorno** | **ADVERTENCIA** | CI usa Node 22.24.0, mientras algunas dependencias Firebase declaran `>=24.12.0`; npm emite `EBADENGINE` no fatal. Verificar runtime antes de publicar. |
+| **Compatibilidad de entorno** | **ADVERTENCIA** | CI usa Node 22.24.0, mientras algunas dependencias Firebase declaran `>=24.12.0`; npm emite `EBADENGINE` no fatal. El smoke test confirma arranque básico en Node 22; revisar compatibilidad completa antes de publicar. |
 
 ---
 
@@ -409,7 +409,7 @@ Existen **10 índices compuestos** (`queryScope: COLLECTION`), todos por `ownerI
 ### Críticos
 1. **COMPLETADO**: despliegue de `firestore.rules` e índices confirmado por el usuario el 26-12-2026; no repetir sin cambios revisados.
 2. **Validar flujo real de producción en navegador**: login con Google, creación de `users/{uid}/profile/info` + `organizations/personal_{uid}` + `members/{uid}`, persistencia entre recargas/dispositivos y llamadas autenticadas reales a Gemini.
-3. **PARCIAL**: el script ahora usa `node --experimental-strip-types server.ts` (Node 22). La sintaxis de los módulos de servidor fue revisada estáticamente; falta ejecutar el arranque real con `NODE_ENV=production` y secretos válidos.
+3. **PARCIAL**: `node --experimental-strip-types server.ts` pasó smoke test de arranque en `NODE_ENV=production` dentro de CI; siguen pendientes secretos reales, login Google y llamadas Gemini autenticadas.
 
 ### Altos
 4. **COMPLETADO EN CÓDIGO**: `server.ts` inicia con `import "dotenv/config"` antes de importar módulos que leen `GEMINI_API_KEY` (commit `59fd739`).
@@ -463,12 +463,12 @@ Existen **10 índices compuestos** (`queryScope: COLLECTION`), todos por `ownerI
 ## 12. PLAN FINAL DE TERMINACIÓN (SIN RECONSTRUIR)
 
 1. **COMPLETADO**: Firestore Rules e índices ya desplegados en `lexia-paraguay-saas` el 26-12-2026. No repetir el despliegue sin cambios revisados.
-2. **PARCIAL**: carga de entorno corregida y script `start` configurado como `node --experimental-strip-types server.ts`. Falta ejecutar `NODE_ENV=production npm run build && npm run start` en un entorno con secretos válidos.
+2. **PARCIAL**: carga de entorno corregida; `npm run build` y `npm run start` en modo producción pasan smoke test de CI con clave ficticia. Falta validar con secretos reales y autenticación interactiva.
 3. **Prueba integral real (Smoke Test E2E)**: iniciar sesión con Google en la URL desplegada, validar bootstrap `personal_{uid}`, ejecutar al menos una operación real en Chat Ley Py, Expedientes (PDF/DOCX), Redactor, Investigación web, Búsqueda semántica, Calculadoras y Cuenta (exportación JSON + modo oscuro + recarga).
 4. **Habilitación opcional de Storage y modelos pagos**: solo cuando decidas activar facturación, inicializar Storage + desplegar `storage.rules` y configurar `ENABLE_PAID_MODELS="true"`.
 5. **Evolución SaaS multiusuario** *(fase siguiente)*: completar invitaciones por correo con aceptación verificable y definir si los expedientes del estudio pasarán a rutas compartidas bajo `/organizations/{orgId}/...`.
-6. **PARCIAL**: `security_spec.md` y README actualizados; CI ejecutado y PASS en `main` (run #41). Siguen pendientes lint completo de TypeScript/React, pruebas E2E de navegador y ampliación de jurisprudencia real con fuentes oficiales.
+6. **PARCIAL**: `security_spec.md` y README actualizados; CI PASS en `main` (run #43, incluye smoke test). Siguen pendientes lint completo de TypeScript/React, pruebas E2E de navegador y ampliación de jurisprudencia real con fuentes oficiales.
 7. **Publicación controlada**: publicar una vez completados los pasos 1–3, verificando dominio autorizado en Firebase Auth y cuotas de Gemini/Firestore.
 
 ---
-*Informe actualizado el 26-12-2026. CI run #41 confirma typecheck, pruebas unitarias, build y reglas en emuladores; quedan pendientes el smoke test de producción, autenticación Google/OAuth, Gemini autenticado y E2E.*
+*Informe actualizado el 26-12-2026. CI run #43 confirma typecheck, 16 pruebas unitarias, build, smoke test del servidor y 15 pruebas de reglas en emuladores; quedan pendientes autenticación Google/OAuth, Gemini autenticado y E2E.*
