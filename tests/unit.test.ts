@@ -278,6 +278,9 @@ test("legal corpus: unique IDs, valid official HTTPS URLs, legal statuses, and c
   assert.equal(byId.get("ley-4017-firma")?.status, "derogada");
   assert.equal(byId.get("ley-6822-confianza")?.status, "vigente");
   assert.ok(byId.get("ley-7143-dnit")?.citation.includes("7143/2023"));
+  assert.ok(byId.get("ley-7544-feriados")?.citation.includes("7544/2025"));
+  assert.ok(byId.get("decreto-6225-salario-2026")?.citation.includes("6225/2026"));
+  assert.ok(byId.get("acordada-1870-feria-2027")?.sourceUrl.includes("pj.gov.py"));
   assert.ok(byId.get("cp-art-187")?.citation.includes("187"));
   assert.ok(!byId.get("cp-art-187")?.citation.includes("184a"));
 });
