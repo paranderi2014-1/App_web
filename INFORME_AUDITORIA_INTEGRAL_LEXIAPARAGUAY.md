@@ -507,3 +507,15 @@ Existen **10 índices compuestos** (`queryScope: COLLECTION`), todos por `ownerI
 5. Crear y revisar jurídicamente una batería de 100 consultas normativas y 100 consultas jurisprudenciales.
 
 **Estado:** biblioteca piloto funcional en código y validada técnicamente; cobertura jurídica parcial; consolidación y vigencia de normas no certificadas.
+
+
+### Actualización jurídica complementaria — Ley 7758/2026 y entrada en vigor de Ley 7424/2025
+
+- **Ley 7424/2025:** el ejemplar de la Gaceta Oficial N.º 10 está fechado el 14-01-2025. Su artículo 187 original establece entrada en vigor a medianoche del mismo día y mes del año siguiente a su publicación; el cálculo arroja **14-01-2026**.
+- **Ley 7424/2025, art. 200 inc. c):** dispone la derogación del artículo 701 del CPC y de su modificación por Ley 5330/2014. La derogación se registra como formalmente vigente desde 14-01-2026.
+- **Ley 7758/2026:** promulgada 21-12-2026 y publicada en Gaceta Oficial N.º 342 el 22-12-2026. Su texto íntegro recuperado modifica el artículo 187, conserva la fórmula de entrada en vigor y añade que la aplicación plena de la Ley 7424 se ejecutará gradualmente desde su entrada en vigor en 2026 hasta alcanzar operatividad integral en 2030, conforme a un Plan Maestro aprobado por la CSJ.
+- **Cautela interpretativa:** la Ley 7758 no sustituye la fecha calculada de entrada en vigor, pero introduce una implementación gradual. La extensión concreta de esa gradualidad al efecto derogatorio del art. 200 inc. c) debe contrastarse con el Plan Maestro y las disposiciones de implementación de la CSJ. LexIA debe mostrar la derogación y la fecha calculada, sin ocultar esta reserva.
+
+Fuentes primarias:
+- Gaceta Oficial N.º 10, 14-01-2025 — Ley 7424: https://www.pj.gov.py/descargas/ID1-29_ley_7424.pdf
+- Gaceta Oficial N.º 342, 22-12-2026 — Ley 7758: https://www.gacetaoficial.gov.py/index/getDocumento/98035

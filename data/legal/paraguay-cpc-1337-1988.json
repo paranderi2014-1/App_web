@@ -3,8 +3,8 @@
   "generatedAt": "2026-12-26",
   "jurisdiction": "PY",
   "coverageStatus": "PARTIAL",
-  "coverageNote": "Corpus piloto: texto base del Código Procesal Civil, tres leyes modificatorias con extractos relevantes, derogación prevista para el artículo 701 por Ley 7424/2025 y reforma posterior del artículo 187 de esa ley por Ley 7758/2026. El efecto temporal de la derogación del artículo 701 permanece sin determinar hasta cotejar el texto íntegro y publicación de Ley 7758. No es inventario exhaustivo ni texto consolidado vigente.",
-  "verificationPolicy": "El texto base proviene de una reproducción PDF alojada en CONATEL; la ficha/título se corroboró mediante el índice BACN. Las modificatorias y derogación se incorporaron desde extractos indexados de BACN. La Gaceta Oficial N.º 342 del 22-12-2026 registra Ley 7758/2026 que modifica y amplía el artículo 187 de Ley 7424/2025; su texto íntegro no fue extraído. No afirmar vigencia consolidada ni que la derogación del art. 701 ya produce efectos.",
+  "coverageNote": "Corpus piloto: texto base del Código Procesal Civil, tres leyes modificatorias con extractos relevantes, derogación del artículo 701 prevista por Ley 7424/2025 y reforma de su artículo 187 por Ley 7758/2026. Ley 7424 fue publicada en Gaceta Oficial N.º 10 el 14-01-2025; aplicando el artículo 187, su entrada en vigor se calcula al 14-01-2026. Ley 7758 dispone aplicación plena gradual hasta 2030; el calendario específico para el artículo 200 inc. c) debe cotejarse con el Plan Maestro. No es inventario exhaustivo ni texto consolidado.",
+  "verificationPolicy": "El texto base del CPC proviene de una reproducción PDF alojada en CONATEL; la ficha BACN y el título se corroboraron. Las modificatorias y la derogación se incorporaron desde extractos BACN. Ley 7424/2025 consta publicada en Gaceta Oficial N.º 10 de 14-01-2025; el 14-01-2026 es fecha calculada por la fórmula del art. 187. Ley 7758/2026 fue publicada en Gaceta Oficial N.º 342 de 22-12-2026 y mantiene la fórmula de entrada en vigor, añadiendo aplicación gradual hasta 2030 bajo Plan Maestro CSJ. La derogación del art. 701 se trata como formalmente vigente desde 14-01-2026, con alcance de aplicación gradual pendiente de verificar.",
   "documents": [
     {
       "id": "py-law-1337-1988",
@@ -3425,7 +3425,7 @@
       "retrievedVia": "BACN index/search result",
       "directOfficialFetch": false,
       "verificationStatus": "BACN_TEXT_EXCERPT_RETRIEVED",
-      "versionStatus": "REPEAL_TEXT_IDENTIFIED_EFFECTIVE_DATE_UNRESOLVED_LAW_7758_REVIEW",
+      "versionStatus": "REPEALED_BY_LAW_7424_2025_ART_200_C_EFFECTIVE_DATE_2026-01-14_GRADUAL_SCOPE_REQUIRES_PLAN",
       "textScope": "EXTRACTO_RELEVANTE",
       "text": "Artículo 1.º Modifícase el artículo 701 de la Ley Nº 1.337/88, “CÓDIGO PROCESAL CIVIL”, cuyo texto queda redactado como sigue:\n\n“Art 701.- Caducidad. Las medidas cautelares se extinguirán de pleno derecho a los cinco años, contados desde la fecha en que fueran ordenadas, salvo que antes del vencimiento del plazo, y a petición de parte, el juzgado competente otorgue nuevamente esa medida”."
     },
@@ -3444,10 +3444,14 @@
       "officialSourceUrl": "https://www.bacn.gov.py/archivos/12672/2025_7424.pdf",
       "retrievedVia": "BACN official PDF indexed search result",
       "directOfficialFetch": false,
-      "verificationStatus": "ART_200_C_TEXT_FOUND_ART_187_AMENDED_BY_LAW_7758_2026",
-      "versionStatus": "DEROGATION_TEXT_IDENTIFIED_EFFECTIVE_DATE_SUBJECT_TO_LAW_7758_2026",
+      "verificationStatus": "ART_200_C_CONFIRMED_GACETA_10_ART_187_ENTRY_DATE_CALCULATED_LAW_7758_GRADUAL_SCOPE",
+      "versionStatus": "DEROGATION_FORMALLY_IN_FORCE_FROM_2026-01-14; GRADUAL_IMPLEMENTATION_SCOPE_REQUIRES_PLAN",
       "textScope": "ARTICULO_200_INC_C",
-      "text": "Artículo 200.- Derogaciones. Inciso c): Quedan derogadas el artículo 701 del Código Procesal Civil, y su modificación introducida por Ley N° 5330/2014 “QUE MODIFICA EL ARTÍCULO 701 DE LA LEY N° 1337/88 ‘CÓDIGO PROCESAL CIVIL’”."
+      "text": "Artículo 200.- Derogaciones. Inciso c): Quedan derogadas el artículo 701 del Código Procesal Civil, y su modificación introducida por Ley N° 5330/2014 “QUE MODIFICA EL ARTÍCULO 701 DE LA LEY N° 1337/88 ‘CÓDIGO PROCESAL CIVIL’”.\n\nPublicación oficial: Gaceta Oficial N.º 10, 14-01-2025. Conforme a la fórmula del art. 187, la entrada en vigor se calcula al 14-01-2026. La Ley 7758/2026 modificó el art. 187 y añadió aplicación gradual hasta 2030; el Plan Maestro debe precisar el calendario operativo de las disposiciones.",
+      "publicationDate": "14-01-2025",
+      "publicationGazette": "Gaceta Oficial N.º 10",
+      "officialPublicationCopyUrl": "https://www.pj.gov.py/descargas/ID1-29_ley_7424.pdf",
+      "calculatedEffectiveDate": "14-01-2026"
     },
     {
       "id": "py-law-7758-2026",
@@ -3462,13 +3466,14 @@
       ],
       "source": "Gaceta Oficial",
       "publicationDate": "22-12-2026",
-      "officialSourceUrl": "https://www.gacetaoficial.gov.py/index/detalle_publicacion/98033",
+      "officialSourceUrl": "https://www.gacetaoficial.gov.py/index/getDocumento/98035",
       "retrievedVia": "Gaceta Oficial publication index/sumario",
       "directOfficialFetch": false,
-      "verificationStatus": "OFFICIAL_GACETA_SUMMARY_CONFIRMED_FULL_TEXT_PENDING",
-      "versionStatus": "ENTRY_INTO_FORCE_EFFECT_ON_ART_701_NOT_DETERMINED",
-      "textScope": "GACETA_SUMMARY_ONLY",
-      "text": "El sumario de la Gaceta Oficial N.º 342, Asunción, 22 de diciembre de 2026, identifica la Ley N.º 7.758, cuyo objeto es modificar y ampliar el artículo 187 de la Ley N.º 7424/2025 y establecer un régimen de implementación gradual, progresivo y planificado. No se obtuvo el articulado íntegro. Debe examinarse su efecto sobre la fecha de entrada en vigor del artículo 200 inciso c) de la Ley 7424/2025, que dispone la derogación del artículo 701 del Código Procesal Civil y de la modificación de la Ley 5330/2014."
+      "verificationStatus": "FULL_TEXT_RETRIEVED_FROM_OFFICIAL_GACETA_342",
+      "versionStatus": "ART_187_AMENDED; ENTRY_DATE_FORMULA_RETAINED; FULL_APPLICATION_GRADUAL_TO_2030",
+      "textScope": "FULL_TEXT",
+      "text": "LEY N.º 7758\nQUE MODIFICA Y AMPLÍA EL ARTÍCULO 187 DE LA LEY N.º 7424/2025 “QUE CREA EL SISTEMA NACIONAL UNIFICADO REGISTRAL Y CATASTRAL Y EL REGISTRO UNIFICADO NACIONAL”, Y ESTABLECE UN RÉGIMEN DE IMPLEMENTACIÓN GRADUAL, PROGRESIVO Y PLANIFICADO.\n\nArtículo 1.º Modifícase y amplíase el artículo 187 de la Ley N.º 7424/2025, que queda redactado como sigue:\n\n“Art. 187. Entrada en vigencia e implementación gradual y cooperación interinstitucional.\n\nLa presente ley entrará en vigencia a partir de la medianoche del mismo día y mes del año siguiente al que se haya producido la referida publicación; sin perjuicio de las disposiciones administrativas internas que adopten el Poder Ejecutivo y la Corte Suprema de Justicia, a los efectos de la adecuación de las estructuras y procedimientos a lo previsto en la presente ley, que podrán ser dictadas con anterioridad.\n\nLa aplicación plena de las disposiciones de la Ley N.º 7424/2025 se ejecutará de manera gradual, progresiva y planificada, desde su entrada en vigencia en el año 2026, hasta alcanzar su operatividad integral en el año 2030, siempre y cuando se reúnan las capacidades operativas, técnicas, presupuestarias y tecnológicas, conforme a un Plan Maestro de Implementación, aprobado por la Corte Suprema de Justicia, a propuesta de la Gerencia Superior del Registro Unificado Nacional.”\n\nArtículo 2.º Comuníquese al Poder Ejecutivo.\n\nAprobado el proyecto de ley por la Honorable Cámara de Senadores, a los nueve días del mes de diciembre del año dos mil veintiséis, y por la Honorable Cámara de Diputados, a los catorce días del mes de diciembre del año dos mil veintiséis, queda sancionado el mismo de conformidad con lo dispuesto en el artículo 204 de la Constitución.\n\nPromulgada en Asunción, el 21 de diciembre de 2026. Publicada en la Gaceta Oficial N.º 342 de 22 de diciembre de 2026.",
+      "promulgationDate": "21-12-2026"
     }
   ],
   "cases": [

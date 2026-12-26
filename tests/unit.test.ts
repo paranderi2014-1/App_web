@@ -309,4 +309,7 @@ test("legal library: article 701 surfaces express repeal by Law 7424/2025",()=>{
 test("legal library: CSJ case keeps OCR warning visible",()=>{const d=getLegalLibraryDocument("py-csj-58859");assert.equal(d?.textQuality,"OCR_AND_LAYOUT_ERRORS_PRESENT");assert.ok(String(d?.citationWarning).includes("OCR"));});
 
 
-test("legal library: Law 7758/2026 is surfaced as a timing issue, not as a repeal conclusion",()=>{const r=searchLegalLibrary("artículo 701");const h=r.hits.find(x=>x.id==="py-law-7758-2026");assert.ok(h);assert.equal(h.kind,"entry_into_force_amendment");assert.ok(String(h.versionStatus).includes("NOT_DETERMINED"));});
+test("legal library: Law 7758/2026 is surfaced as a timing issue, not as a repeal conclusion",()=>{const r=searchLegalLibrary("artículo 701");const h=r.hits.find(x=>x.id==="py-law-7758-2026");assert.ok(h);assert.equal(h.kind,"entry_into_force_amendment");assert.ok(String(h.versionStatus).includes("GRADUAL_TO_2030"));});
+
+
+test("legal library: Law 7424 repeal date is calculated from Gazette 10 and Law 7758 gradual clause is retained",()=>{const r=getLegalLibraryDocument("py-law-7424-2025-art-200-c");const l=getLegalLibraryDocument("py-law-7758-2026");assert.equal(r?.calculatedEffectiveDate,"14-01-2026");assert.ok(String(r?.versionStatus).includes("GRADUAL_IMPLEMENTATION_SCOPE"));assert.ok(String(l?.text).includes("operatividad integral en el año 2030"));});
