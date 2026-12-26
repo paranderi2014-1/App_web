@@ -10,6 +10,8 @@
 - `server.ts` carga `dotenv/config` antes de inicializar clientes Gemini (commit `59fd739`).
 - Se habilitó escritura GitHub para este repositorio y se trabaja exclusivamente sobre `main`.
 - Se corrigieron scripts de ejecución y pruebas, nombre del paquete, README, especificación de seguridad y CI; se retiró el modelo no expuesto `gemini-4-neon`.
+- Se corrigió el marcador de UID al cerrar sesión para que el cambio de cuenta sí active la limpieza de IndexedDB antes de cargar datos de otro usuario.
+- Se corrigió la exportación de datos: ahora pagina colecciones completas e incluye mensajes de chats y preguntas/respuestas de expedientes.
 - Commits de esta ronda: `59fd739`, `47115c2`, `56458e3`, `a137357`, `c7eeb77`, `6faf878`, `44343b4`, `6c78425`, `def8158`, `309bfcb`.
 - **No verificado todavía**: build/tests del commit actual, autenticación Google end-to-end, llamadas Gemini autenticadas, ejecución de producción y comportamiento multiusuario.
 - **No autorizado/ejecutado**: activación de Storage, facturación, modelos pagos, publicación o cambios de datos de usuarios.
@@ -26,7 +28,7 @@
 | **Descripción** | Plataforma LegalTech especializada en derecho paraguayo con consultor jurídico, análisis de expedientes, redacción legal, investigación con fuentes oficiales, búsqueda semántica y traducción de voz en vivo. | `metadata.json:3` |
 | **Applet ID (AI Studio)** | `35291e2d-5824-4462-879a-a65c54a6d115` | Contexto de plataforma |
 | **Capacidades declaradas** | `MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API`; permiso de frame: `["microphone"]` | `metadata.json:4-5` |
-| **Repositorio GitHub / Rama / Commit** | `paranderi2014-1/App_web` / `main` / `309bfcbc22dba5fb4741d2c9e9220171a1781a98` (corte de esta actualización) | Conector GitHub; commit consultado en rama `main`. |
+| **Repositorio GitHub / Rama / Commit** | `paranderi2014-1/App_web` / `main` | Estado verificado mediante el conector GitHub; los cambios de esta actualización están confirmados en la rama principal. |
 | **Entorno de ejecución** | Linux, Node.js `v22.24.0`, Bun `1.4.5`, Express `^4.21.2` + Vite `^8.3.0` en puerto `3000` | `node -v`, `bun -v`, `server.ts:50` |
 | **URL de desarrollo** | `https://ais-dev-goaxra37j7yfma2igaxuuq-315980011142.us-east1.run.app` | Metadatos de sesión |
 | **URL compartida (preview)** | `https://ais-pre-goaxra37j7yfma2igaxuuq-315980011142.us-east1.run.app` | Metadatos de sesión |
