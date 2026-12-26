@@ -314,7 +314,7 @@ Existen **10 índices compuestos** (`queryScope: COLLECTION`), todos por `ownerI
 | Chat jurídico / Análisis doc / Q&A doc / Redacción / Investigación web | `gemini-helium` | `ai.interactions.create` | Gratuito (activo) |
 | Chat rápido / Redacción rápida / Explicación calculadoras | `gemini-3.5-flash-lite` | `ai.interactions.create` (`thinking_level: "minimal"`) | Gratuito (activo) |
 | Chat pensamiento alto | `gemini-4-carbon` | `ai.interactions.create` | **Pago** (desactivado) |
-| Declarado en `PAID_MODEL_IDS` / `isValidModelId` sin ruta activa en UI | `gemini-4-neon` | — | **Pago** (sin selector UI) |
+| `gemini-4-neon` | — | Retirado del allowlist porque no existe selector ni ruta activa en la UI. |
 | Agente Deep Research | `deep-research-preview-04-2026` | `ai.interactions.create` (`background: true`) + `.get` | **Pago** (desactivado) |
 | Búsqueda semántica / multimodal | `gemini-embedding-2` | `ai.models.embedContent` | Activo |
 | Generación de imágenes legales | `gemini-nano-banana-3` | `ai.interactions.create` (`response_format: image`) | **Pago** (desactivado) |
@@ -323,7 +323,7 @@ Existen **10 índices compuestos** (`queryScope: COLLECTION`), todos por `ownerI
 
 ### 5.2 Prompts, RAG, memoria y límites
 - **Prompts y especialidades (`server.ts:141-175`)**: `buildRoleInstruction(role)` define 7 perfiles (`general`, `constitucional`, `civil`, `laboral`, `penal`, `tributario`, `administrativo`). Impone: priorizar `bacn.gov.py`, `pj.gov.py`, `csj.gov.py`, `gacetaoficial.gov.py`, `silpy.congreso.gov.py`, `dnit.gov.py`, `dncp.gov.py`; citar norma/año/artículo/resolución/órgano/URL; etiquetar `[VIGENTE]`, `[MODIFICADA]`, `[DEROGADA]`, `[JURISPRUDENCIA]`, `[PROYECTO]`; prohibición expresa de inventar normas o enlaces.
-- **Sistema RAG / Embeddings**: **RAG ligero en memoria**, no base vectorial persistente. `server.ts:120` mantiene `corpusEmbeddingCache` en RAM para las 23 normas estáticas de `PARAGUAY_LEGAL_CORPUS`, calcula embeddings al vuelo para las notas propias (`customDocs`, máx. 30) y la consulta (texto o media), ordena por similitud del coseno y devuelve top 12. **No indexa automáticamente los PDFs/DOCX subidos en Expedientes.**
+- **Sistema RAG / Embeddings**: **RAG ligero en memoria**, no base vectorial persistente. `server.ts` mantiene `corpusEmbeddingCache` en RAM para las 26 fichas de `PARAGUAY_LEGAL_CORPUS`; el chat jurídico recupera hasta cinco fichas por similitud semántica y las incorpora al contexto del modelo. La búsqueda semántica calcula embeddings al vuelo para notas propias (`customDocs`, máx. 30) y consultas texto/media, ordena por coseno y devuelve top 12. **No indexa automáticamente los PDFs/DOCX subidos en Expedientes.** **No indexa automáticamente los PDFs/DOCX subidos en Expedientes.**
 - **Memoria y conversaciones**: todas las llamadas `ai.interactions.create` usan **`store: false`** (sin estado en servidores Gemini). El contexto multi-turno envía los últimos **16 mensajes** desde el cliente (`/api/chat`, `server.ts:284`). La persistencia real vive en Firestore (`/users/{uid}/chats/{chatId}/messages/{messageId}`) o `localStorage` en modo invitado.
 - **Conexión web y legislación**: herramienta nativa `tools: [{ type: "google_search" }]` en `/api/chat` (opcional) y `/api/research/web` (siempre activa). **No existe scraper, RSS ni conector directo API** a BACN/CSJ/SILPY.
 - **Manejo de errores y límites**: `formatGeminiError()` traduce `401`, `403`, `429`, `404` y errores genéricos a mensajes en español sin filtrar trazas internas ni secretos. Rate limiters en memoria (no compartidos entre réplicas Cloud Run): estándar `40/min user · 80/min IP`, pesado `12/min user · 24/min IP`, investigación `8/5min user · 16/5min IP`, WebSocket `20 upgrades/min IP · 5 WS/IP · 2 WS/user · 60 msg/s · 6.000 tramas / 15 min`.
@@ -418,7 +418,7 @@ Existen **10 índices compuestos** (`queryScope: COLLECTION`), todos por `ownerI
 ### Altos
 4. **COMPLETADO EN CÓDIGO**: `server.ts` inicia con `import "dotenv/config"` antes de importar módulos que leen `GEMINI_API_KEY` (commit `59fd739`).
 5. **PARCIAL / IMPLEMENTADO EN CÓDIGO**: `AccountView.tsx` permite alta por UID, cambio de roles y revocación; altas/bajas usan transacciones para mantener `memberUids` y `memberCount`. Falta invitación por correo con aceptación verificable.
-6. **Definir estrategia real de colaboración multiusuario (estudios)**: si dos abogados de la misma organización deben compartir expedientes, crear colecciones compartidas o duplicar reglas bajo `/organizations/{orgId}/...` con control RBAC (actualmente todo vive en `/users/{uid}/...`).
+6. **PENDIENTE DE DECISIÓN FUNCIONAL**: definir si los abogados de una organización deben compartir expedientes. Actualmente los expedientes permanecen aislados bajo `/users/{uid}/`; no se relajaron reglas ni se compartieron datos por defecto.
 7. **COMPLETADO**: código sincronizado y actualizado directamente en `paranderi2014-1/App_web`, rama `main`; se mantiene el trabajo directo en la rama principal.
 8. **Inicializar Firebase Storage y desplegar `storage.rules`** cuando se autorice almacenar archivos originales (PDF/DOCX/imágenes) en la nube.
 
@@ -470,7 +470,7 @@ Existen **10 índices compuestos** (`queryScope: COLLECTION`), todos por `ownerI
 2. **PARCIAL**: carga de entorno corregida y script `start` configurado como `node --experimental-strip-types server.ts`. Falta ejecutar `NODE_ENV=production npm run build && npm run start` en un entorno con secretos válidos.
 3. **Prueba integral real (Smoke Test E2E)**: iniciar sesión con Google en la URL desplegada, validar bootstrap `personal_{uid}`, ejecutar al menos una operación real en Chat Ley Py, Expedientes (PDF/DOCX), Redactor, Investigación web, Búsqueda semántica, Calculadoras y Cuenta (exportación JSON + modo oscuro + recarga).
 4. **Habilitación opcional de Storage y modelos pagos**: solo cuando decidas activar facturación, inicializar Storage + desplegar `storage.rules` y configurar `ENABLE_PAID_MODELS="true"`.
-5. **Evolución SaaS multiusuario** *(fase siguiente)*: agregar UI de invitación/revocación de miembros en `AccountView.tsx` y definir si los expedientes del estudio pasarán a rutas compartidas bajo `/organizations/{orgId}/...`.
+5. **Evolución SaaS multiusuario** *(fase siguiente)*: completar invitaciones por correo con aceptación verificable y definir si los expedientes del estudio pasarán a rutas compartidas bajo `/organizations/{orgId}/...`.
 6. **PARCIAL**: `security_spec.md` y `README.md` actualizados; sincronización en `main` y workflow CI agregado. GitHub no devolvió ejecuciones ni checks para los commits consultados; falta verificar que Actions esté habilitado, ESLint de TypeScript/React, E2E y ampliar jurisprudencia real con fuentes oficiales.
 7. **Publicación controlada**: publicar una vez completados los pasos 1–3, verificando dominio autorizado en Firebase Auth y cuotas de Gemini/Firestore.
 
