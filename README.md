@@ -25,7 +25,7 @@ npm run build
 NODE_ENV=production npm run start
 ```
 
-El comando de inicio usa `tsx` para ejecutar `server.ts`; no depende del soporte experimental de TypeScript nativo de Node.
+El comando de inicio usa `node --experimental-strip-types` (Node.js 22) para ejecutar `server.ts` con el tipado eliminado. Los módulos de servidor usan sintaxis TypeScript compatible con el modo strip-only; no se deben introducir enums ni otras construcciones que requieran transformación sin cambiar el proceso de build.
 
 ## Variables del servidor
 
