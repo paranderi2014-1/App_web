@@ -134,7 +134,7 @@
 | `server.ts` | 1.371 | Entry point Express + `http.Server` + `WebSocketServer`. Monta middlewares de seguridad (`trust proxy`, `nosniff`, `Referrer-Policy`, `Permissions-Policy`, validación `Origin`), rate limiters escalonados, endpoints `/api/*`, puentes WebSocket `/ws/live` y `/ws/translate`, Vite middleware en dev o `dist/` en producción (`PORT \|\| 3000`). |
 | `server/auth.ts` | 299 | Carga `firebase-applet-config.json`, inicializa `firebase-admin/app`, verifica Firebase ID tokens (`verifyIdToken`), exige `email_verified === true`, valida membresía de organización **en vivo** contra la REST API de Firestore usando el Bearer token del propio usuario (`verifyLiveOrgMembership`, *fail-closed* sin confiar en claims obsoletos), expone `requireAuth`, `verifyBearerToken`, `paidModelsEnabled()`. |
 | `server/gemini.ts` | 180 | Instancia dos clientes `@google/genai`: `ai` (Interactions + Embeddings) y `liveAi` (`apiVersion: "v1beta"` para Live API). Helpers: `extractFullOutputText`, `extractThoughtSummaries`, `extractSources` (filtra URLs con `isSafeHttpUrl`), `formatGeminiError`, `cosineSimilarity`, `isValidModelId`. |
-| `server/legalCorpus.ts` | 335 | Catálogo normativo paraguayo estático (`PARAGUAY_LEGAL_CORPUS`, **23 normas**) con `id`, `citation`, `title`, `area`, `year`, `status`, `organ`, `statusNote`, `summary`, `sourceLabel`, `sourceUrl`. |
+| `server/legalCorpus.ts` | 335 | Catálogo normativo paraguayo estático (`PARAGUAY_LEGAL_CORPUS`, **26 normas**) con `id`, `citation`, `title`, `area`, `year`, `status`, `organ`, `statusNote`, `summary`, `sourceLabel`, `sourceUrl`. |
 | `server/security.ts` | 544 | Rate limiter en memoria por ventana deslizante (`createRateLimiter`, `checkSlidingLimit`), validación estricta de `Origin` (`isAllowedOrigin`), registro de propiedad de sesiones Deep Research en memoria con TTL 24h (`registerResearchOwner`, `verifyResearchOwner`), validación de archivos por extensión + MIME + magic bytes (`validateDocumentFile`, `isPdfMagic`, `isZipMagic`, `looksLikeText`, `isAllowedMediaMagic`), defensa anti zip-bomb (`assertSafeZipArchive`: máx. 500 entradas / 50 MB), extractor seguro XML para XLSX (`extractTextFromXlsxSafe`) y esquemas Zod para todos los endpoints. |
 
 #### Frontend (`src/`)
@@ -176,7 +176,7 @@
 | Método / Ruta | Línea | Auth | Rate Limiter | Estado / Notas |
 | :--- | ---: | :--- | :--- | :--- |
 | `GET /api/health` | 238 | Pública | Ninguno | Responde `{ ok, timestamp }` |
-| `GET /api/corpus` | 242 | Pública | Ninguno | Devuelve las 23 normas de `PARAGUAY_LEGAL_CORPUS` |
+| `GET /api/corpus` | 242 | Pública | Ninguno | Devuelve las 26 normas de `PARAGUAY_LEGAL_CORPUS` |
 | `GET /api/capabilities` | 246 | Pública | Ninguno | Devuelve `paidModelsEnabled` y flags por módulo |
 | `POST /api/chat` | 267 | `requireAuth` | `standardAiLimiter` (40/min user, 80/min IP) | SSE streaming, soporta `google_search` |
 | `POST /api/quick` | 368 | `requireAuth` | `standardAiLimiter` | Explicación rápida con `gemini-3.5-flash-lite` |
@@ -328,9 +328,9 @@ Existen **10 índices compuestos** (`queryScope: COLLECTION`), todos por `ownerI
 
 ## 6. DERECHO PARAGUAYO
 
-### 6.1 Estado del corpus normativo (`server/legalCorpus.ts`, 23 entradas)
-- **Por estado**: `vigente`: **10**, `modificada`: **12**, `derogada`: **1** (`Ley N° 4017/2010`), `jurisprudencia`: **0**, `proyecto`: **0**.
-- **Por área**: Laboral (4), Constitucional (3), Civil y Comercial (3), Derecho Digital (2), Procesal Civil (1), Penal (1), Societario y Compliance (1), Societario (1), Tributario (1), Tributario y Aduanero (1), Administrativo (1), Consumidor (1), Familia y Niñez (1), Datos y Compliance (1), Penal y Familia (1).
+### 6.1 Estado del corpus normativo (`server/legalCorpus.ts`, 26 entradas)
+- **Por estado**: `vigente`: **13**, `modificada`: **12**, `derogada`: **1** (`Ley N° 4017/2010`), `jurisprudencia`: **0**, `proyecto`: **0**.
+- **Por área**: Laboral (5), Constitucional (3), Civil y Comercial (3), Derecho Digital (2), Procesal Civil (1), Penal (1), Societario y Compliance (1), Societario (1), Tributario (1), Tributario y Aduanero (1), Administrativo (1), Consumidor (1), Familia y Niñez (1), Datos y Compliance (1), Penal y Familia (1), Derecho Público y Procesal (1), Organización Judicial (1).
 - **Normas clave verificadas y corregidas**:
   - `ley-6480-eas` — **Ley N° 6480/2020** (EAS, `vigente`, MIC/SUACE/BACN).
   - `ley-6446-bf` — **Ley N° 6446/2019** (Beneficiarios Finales, `vigente`, MEF/BACN).
@@ -338,6 +338,9 @@ Existen **10 índices compuestos** (`queryScope: COLLECTION`), todos por `ownerI
   - `ley-6822-confianza` — **Ley N° 6822/2021** (Servicios de Confianza / Firma electrónica, `vigente`, deroga Ley 4017/2010 y 4610/2012).
   - `ley-4017-firma` — **Ley N° 4017/2010** (`derogada`, conservada como referencia histórica).
   - `ley-7021-dnct` — **Ley N° 7021/2022** (Contrataciones Públicas, `vigente`, deroga Ley 2051/2003).
+  - `ley-7544-feriados` — **Ley N° 7544/2025** (`vigente`, feriados nacionales, móviles y asuetos).
+  - `decreto-6225-salario-2026` — **Decreto N° 6.225/2026 y Res. MTESS N° 670/2026** (`vigente`, salario mínimo desde julio de 2026).
+  - `acordada-1870-feria-2027` — **Acordada CSJ N° 1870/2026** (`vigente`, nómina de magistrados de Feria Judicial 2027).
   - `cp-art-187` — **Código Penal (Ley N° 1160/97), Art. 187 y 192** (`modificada`, reforma Ley 3440/2008).
 
 ### 6.2 Calculadoras y constantes jurídicas (`src/utils/paraguayLegal.ts`)
@@ -348,8 +351,8 @@ Existen **10 índices compuestos** (`queryScope: COLLECTION`), todos por `ownerI
 ### 6.3 Vacíos y limitaciones reales
 - **Cero conexión directa/API** con `bacn.gov.py`, `pj.gov.py`, `csj.gov.py`, `gacetaoficial.gov.py`, `silpy.congreso.gov.py`, `dnit.gov.py` o `dncp.gov.py`; la actualización en tiempo real depende exclusivamente de `google_search` de Gemini.
 - **Sin base local de jurisprudencia (0 fallos indexados)** ni proyectos de ley (`0`).
-- **Sin articulado íntegro** de códigos (solo resúmenes curados de 23 fichas clave).
-- **Dos URLs apuntan al portal raíz**: `ley-6480-eas` y `ley-4017-firma` enlazan a `https://www.bacn.gov.py` (y `ley-7143-dnit` a `https://www.dnit.gov.py`), no a la ficha individual de cada ley, para no fabricar slugs no verificados.
+- **Sin articulado íntegro** de códigos (solo resúmenes curados de 26 fichas clave).
+- **URLs de fuentes**: las 26 fichas cuentan con URL HTTPS; las tres referencias que antes apuntaban al portal raíz (`ley-6480-eas`, `ley-4017-firma`, `ley-7143-dnit`) ahora enlazan a sus fichas individuales de BACN.
 - **Actualización manual**: no hay pipeline automático de ingesta, versionado normativo ni alertas de reforma/derogación.
 
 ---
@@ -377,9 +380,9 @@ Existen **10 índices compuestos** (`queryScope: COLLECTION`), todos por `ownerI
 | **`tsc --noEmit` (`lint_applet`)** | **PASS** (sin errores TypeScript) | Todo el proyecto excepto `dist` |
 | **`bun audit`** | **0 vulnerabilidades** (`611` paquetes) | Última verificación antes de esta auditoría |
 | **`npx eslint firestore.rules`** | **PASS** (`0` errores) | Plugin `@firebase/eslint-plugin-security-rules` |
-| **`node --import tsx --test tests/unit.test.ts`** | **16/16 PASS** (`0` fallos) | Magic bytes PDF/OOXML/TXT/media, rate limiter, ownership Deep Research, Zod, cálculos laborales/feriados/feria judicial, deduplicación migración, extractor XLSX JSZip, `verifyLiveOrgMembership`, target `lexia-paraguay-saas`, zip-bomb, `isAllowedOrigin`, integridad corpus legal (23 normas) |
+| **`node --import tsx --test tests/unit.test.ts`** | **16/16 PASS** (`0` fallos) | Magic bytes PDF/OOXML/TXT/media, rate limiter, ownership Deep Research, Zod, cálculos laborales/feriados/feria judicial, deduplicación migración, extractor XLSX JSZip, `verifyLiveOrgMembership`, target `lexia-paraguay-saas`, zip-bomb, `isAllowedOrigin`, integridad corpus legal (26 normas) |
 | **Emulador Firebase (`firestore.rules.test.ts` + `storage.rules.test.ts`)** | **15/15 PASS en sesión previa** (12 Firestore + 3 Storage) | **No re-ejecutable ahora**: `/tmp/jre21` ya no existe en este contenedor (`No such file or directory`). |
-| **Pruebas HTTP en vivo (`127.0.0.1:3000`)** | `/api/health` → `200`, `/api/capabilities` → `200`, `/api/corpus` → `23` normas, `POST /api/chat` sin token → `401` | Verificado en el turno inmediatamente anterior |
+| **Pruebas HTTP en vivo (`127.0.0.1:3000`)** | `/api/health` → `200`, `/api/capabilities` → `200`, `/api/corpus` → `26` normas, `POST /api/chat` sin token → `401` | Verificado en el turno inmediatamente anterior |
 | **Pruebas E2E de navegador / Google Sign-In real / Gemini autenticado** | **NO ejecutadas / No verificables** | Requieren sesión Google interactiva, secretos válidos y entorno de ejecución conectado; las reglas ya están desplegadas. |
 | **Cobertura de ESLint en `src/` y `server/`** | **No configurada** | `eslint.config.mjs` solo activa el plugin de reglas de seguridad de Firebase. |
 
