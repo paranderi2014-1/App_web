@@ -323,8 +323,9 @@ export function ResearchView({
 
               <aside className="lg:col-span-4 bg-white border border-[#E5E7EB] p-5 space-y-3">
                 <h2 className="text-sm font-semibold text-[#111827]">
-                  Fuentes citadas ({webSources.length})
+                  Fuentes oficiales citadas ({webSources.length})
                 </h2>
+                <p className="text-[11px] text-[#6B7280]">Enlaces HTTPS de dominios institucionales paraguayos admitidos. La vigencia de cada norma debe contrastarse en su ficha oficial.</p>
                 {webSources.length === 0 ? (
                   <p className="text-xs text-[#6B7280]">No se devolvieron enlaces externos.</p>
                 ) : (
