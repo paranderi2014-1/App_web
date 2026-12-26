@@ -12,7 +12,7 @@
 - Se corrigieron scripts de ejecución y pruebas, nombre del paquete, README, especificación de seguridad y CI; se retiró el modelo no expuesto `gemini-4-neon`.
 - Se corrigió el marcador de UID al cerrar sesión para que el cambio de cuenta sí active la limpieza de IndexedDB antes de cargar datos de otro usuario.
 - Se corrigió la exportación de datos: ahora pagina colecciones completas e incluye mensajes de chats y preguntas/respuestas de expedientes.
-- Commits de esta ronda: `59fd739`, `47115c2`, `56458e3`, `a137357`, `c7eeb77`, `6faf878`, `44343b4`, `6c78425`, `def8158`, `309bfcb`.
+- Historial completo y trazable: commits sucesivos registrados en `main`; no se creó ninguna rama.
 - **No verificado todavía**: build/tests del commit actual, autenticación Google end-to-end, llamadas Gemini autenticadas, ejecución de producción y comportamiento multiusuario.
 - **No autorizado/ejecutado**: activación de Storage, facturación, modelos pagos, publicación o cambios de datos de usuarios.
 
@@ -404,15 +404,15 @@ Existen **10 índices compuestos** (`queryScope: COLLECTION`), todos por `ownerI
 ## 10. TAREAS PENDIENTES (PRIORIZADAS)
 
 ### Críticos
-1. **Desplegar `firestore.rules` y `firestore.indexes.json` en `lexia-paraguay-saas`** (actualmente bloqueado por falta de sesión/IAM de Firebase CLI en el contenedor).
+1. **COMPLETADO**: despliegue de `firestore.rules` e índices confirmado por el usuario el 26-12-2026; no repetir sin cambios revisados.
 2. **Validar flujo real de producción en navegador**: login con Google, creación de `users/{uid}/profile/info` + `organizations/personal_{uid}` + `members/{uid}`, persistencia entre recargas/dispositivos y llamadas autenticadas reales a Gemini.
-3. **Verificar comando de arranque en producción (`"start": "node server.ts"`)**: comprobar si el runtime final ejecuta TS nativo sin errores (por ejemplo, `server.ts` contiene `import ...` con extensiones `.ts` y sintaxis de tipos TypeScript, `interface`/`type`/enums).
+3. **PARCIAL**: el script ahora usa `node --experimental-strip-types server.ts` (Node 22). La sintaxis de los módulos de servidor fue revisada estáticamente; falta ejecutar el arranque real con `NODE_ENV=production` y secretos válidos.
 
 ### Altos
 4. **COMPLETADO EN CÓDIGO**: `server.ts` inicia con `import "dotenv/config"` antes de importar módulos que leen `GEMINI_API_KEY` (commit `59fd739`).
 5. **Implementar gestión de miembros en `AccountView.tsx`**: invitar por UID/email, cambiar roles y revocar acceso usando `writeBatch` atómico sincronizado con `memberUids` y `memberCount`.
 6. **Definir estrategia real de colaboración multiusuario (estudios)**: si dos abogados de la misma organización deben compartir expedientes, crear colecciones compartidas o duplicar reglas bajo `/organizations/{orgId}/...` con control RBAC (actualmente todo vive en `/users/{uid}/...`).
-7. **COMPLETADO**: código sincronizado y actualizado directamente en `paranderi2014-1/App_web`, rama `main`; commit actual al corte `309bfcbc22dba5fb4741d2c9e9220171a1781a98`.
+7. **COMPLETADO**: código sincronizado y actualizado directamente en `paranderi2014-1/App_web`, rama `main`; se mantiene el trabajo directo en la rama principal.
 8. **Inicializar Firebase Storage y desplegar `storage.rules`** cuando se autorice almacenar archivos originales (PDF/DOCX/imágenes) en la nube.
 
 ### Medios
@@ -460,7 +460,7 @@ Existen **10 índices compuestos** (`queryScope: COLLECTION`), todos por `ownerI
 ## 12. PLAN FINAL DE TERMINACIÓN (SIN RECONSTRUIR)
 
 1. **COMPLETADO**: Firestore Rules e índices ya desplegados en `lexia-paraguay-saas` el 26-12-2026. No repetir el despliegue sin cambios revisados.
-2. **PARCIAL**: carga de entorno corregida y script `start` cambiado a `tsx server.ts`, evitando depender del soporte experimental TS de Node. Falta ejecutar `NODE_ENV=production npm run build && npm run start` en un entorno con secretos válidos.
+2. **PARCIAL**: carga de entorno corregida y script `start` configurado como `node --experimental-strip-types server.ts`. Falta ejecutar `NODE_ENV=production npm run build && npm run start` en un entorno con secretos válidos.
 3. **Prueba integral real (Smoke Test E2E)**: iniciar sesión con Google en la URL desplegada, validar bootstrap `personal_{uid}`, ejecutar al menos una operación real en Chat Ley Py, Expedientes (PDF/DOCX), Redactor, Investigación web, Búsqueda semántica, Calculadoras y Cuenta (exportación JSON + modo oscuro + recarga).
 4. **Habilitación opcional de Storage y modelos pagos**: solo cuando decidas activar facturación, inicializar Storage + desplegar `storage.rules` y configurar `ENABLE_PAID_MODELS="true"`.
 5. **Evolución SaaS multiusuario** *(fase siguiente)*: agregar UI de invitación/revocación de miembros en `AccountView.tsx` y definir si los expedientes del estudio pasarán a rutas compartidas bajo `/organizations/{orgId}/...`.
