@@ -1475,11 +1475,11 @@ export async function removeOrganizationMember(
       if (orgSnap.data().ownerId === targetUid) {
         throw new Error("El propietario no puede ser eliminado de la organización.");
       }
-      const currentUids = Array.isArray(orgSnap.data().memberUids)
+      const currentUids: string[] = Array.isArray(orgSnap.data().memberUids)
         ? orgSnap.data().memberUids.filter((value: unknown): value is string => typeof value === "string")
         : [];
       if (!currentUids.includes(targetUid)) return;
-      const nextUids = currentUids.filter((uid) => uid !== targetUid);
+      const nextUids = currentUids.filter((uid: string) => uid !== targetUid);
       transaction.update(orgRef, {
         memberUids: nextUids,
         memberCount: nextUids.length,
