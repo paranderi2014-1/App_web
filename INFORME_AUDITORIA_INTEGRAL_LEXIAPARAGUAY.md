@@ -17,7 +17,7 @@
 - Se amplió el corpus estático de 23 a 26 fichas y se reemplazaron tres enlaces raíz por fichas directas de BACN.
 - Se implementó gestión de miembros de estudios por UID: alta transaccional, cambio de rol y revocación; las invitaciones por correo y la colaboración de expedientes siguen pendientes.
 - Historial completo y trazable: commits sucesivos registrados en `main`; no se creó ninguna rama.
-- **CI PASS** en el commit `4998934c82a2182dec1ca31f060e52b5e570edad` (run #43, 26-12-2026): `npm ci`, `tsc --noEmit`, 16/16 pruebas unitarias, `vite build`, smoke test del servidor en modo producción y 15/15 pruebas de reglas en emuladores (12 Firestore + 3 Storage). [Ejecución verificable](https://github.com/paranderi2014-1/App_web/actions/runs/51917305342). El smoke test usa una clave Gemini ficticia y no acredita autenticación real de Google ni llamadas facturables a Gemini.
+- **CI PASS** en el commit `3637540972f25a7ed4e989bc917cd5d5e6fb1b1e` (run #46, 26-12-2026): `npm ci`, `tsc --noEmit`, 16/16 pruebas unitarias, `vite build`, smoke test del servidor en modo producción y 15/15 pruebas de reglas en emuladores (12 Firestore + 3 Storage). [Ejecución verificable](https://github.com/paranderi2014-1/App_web/actions/runs/51917530748). El smoke test usa una clave Gemini ficticia y no acredita autenticación real de Google ni llamadas facturables a Gemini.
 - **No autorizado/ejecutado**: activación de Storage, facturación, modelos pagos, publicación o cambios de datos de usuarios.
 
 ---
@@ -380,8 +380,8 @@ Existen **10 índices compuestos** (`queryScope: COLLECTION`), todos por `ownerI
 
 | Verificación | Resultado comprobado | Alcance / Vigencia |
 | :--- | :--- | :--- |
-| **CI GitHub Actions (commit `4998934`, run #43)** | **PASS** | `npm ci`; `tsc --noEmit`; 16/16 unit tests; `vite build`; smoke test de servidor en producción; 15/15 reglas en emuladores (12 Firestore + 3 Storage). [Run #43](https://github.com/paranderi2014-1/App_web/actions/runs/51917305342). |
-| **Build de producción** | **PASS** | Vite 8.4.6 generó `dist/`; advertencias no bloqueantes por `__dirname` en `vite.config.ts` y bundle JS >500 kB. |
+| **CI GitHub Actions (commit `3637540`, run #46)** | **PASS** | `npm ci`; `tsc --noEmit`; 16/16 unit tests; `vite build`; smoke test de servidor en producción; 15/15 reglas en emuladores (12 Firestore + 3 Storage). Acciones actualizadas a versiones v5 compatibles con Node 24. [Run #46](https://github.com/paranderi2014-1/App_web/actions/runs/51917530748). |
+| **Build de producción** | **PASS** | Vite 8.4.6 generó `dist/`; se eliminó la advertencia de `__dirname` migrando a `import.meta.dirname`. Persiste advertencia no bloqueante por bundle JS >500 kB. |
 | **Smoke test del servidor** | **PASS** | Node 22, `NODE_ENV=production`, `/api/health` responde 200, `/api/corpus` entrega 26 fichas y `/api/chat` sin token responde 401. Se usó clave Gemini ficticia; no valida Google OAuth ni Gemini autenticado. |
 | **Pruebas E2E / Google Sign-In real / Gemini autenticado** | **NO ejecutadas / No verificables** | Requieren sesión Google interactiva, secretos válidos y entorno de ejecución conectado. |
 | **Compatibilidad de entorno** | **ADVERTENCIA** | CI usa Node 22.24.0, mientras algunas dependencias Firebase declaran `>=24.12.0`; npm emite `EBADENGINE` no fatal. El smoke test confirma arranque básico en Node 22; revisar compatibilidad completa antes de publicar. |
@@ -467,8 +467,8 @@ Existen **10 índices compuestos** (`queryScope: COLLECTION`), todos por `ownerI
 3. **Prueba integral real (Smoke Test E2E)**: iniciar sesión con Google en la URL desplegada, validar bootstrap `personal_{uid}`, ejecutar al menos una operación real en Chat Ley Py, Expedientes (PDF/DOCX), Redactor, Investigación web, Búsqueda semántica, Calculadoras y Cuenta (exportación JSON + modo oscuro + recarga).
 4. **Habilitación opcional de Storage y modelos pagos**: solo cuando decidas activar facturación, inicializar Storage + desplegar `storage.rules` y configurar `ENABLE_PAID_MODELS="true"`.
 5. **Evolución SaaS multiusuario** *(fase siguiente)*: completar invitaciones por correo con aceptación verificable y definir si los expedientes del estudio pasarán a rutas compartidas bajo `/organizations/{orgId}/...`.
-6. **PARCIAL**: `security_spec.md` y README actualizados; CI PASS en `main` (run #43, incluye smoke test). Siguen pendientes lint completo de TypeScript/React, pruebas E2E de navegador y ampliación de jurisprudencia real con fuentes oficiales.
+6. **PARCIAL**: `security_spec.md` y README actualizados; CI PASS en `main` (run #46, incluye smoke test y emuladores). Siguen pendientes lint completo de TypeScript/React, pruebas E2E de navegador y ampliación de jurisprudencia real con fuentes oficiales.
 7. **Publicación controlada**: publicar una vez completados los pasos 1–3, verificando dominio autorizado en Firebase Auth y cuotas de Gemini/Firestore.
 
 ---
-*Informe actualizado el 26-12-2026. CI run #43 confirma typecheck, 16 pruebas unitarias, build, smoke test del servidor y 15 pruebas de reglas en emuladores; quedan pendientes autenticación Google/OAuth, Gemini autenticado y E2E.*
+*Informe actualizado el 26-12-2026. CI run #46 confirma typecheck, 16 pruebas unitarias, build, smoke test del servidor y 15 pruebas de reglas en emuladores; quedan pendientes autenticación Google/OAuth, Gemini autenticado y E2E.*
