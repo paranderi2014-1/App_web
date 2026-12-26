@@ -12,8 +12,12 @@
 - Se corrigieron scripts de ejecución y pruebas, nombre del paquete, README, especificación de seguridad y CI; se retiró el modelo no expuesto `gemini-4-neon`.
 - Se corrigió el marcador de UID al cerrar sesión para que el cambio de cuenta sí active la limpieza de IndexedDB antes de cargar datos de otro usuario.
 - Se corrigió la exportación de datos: ahora pagina colecciones completas e incluye mensajes de chats y preguntas/respuestas de expedientes.
+- Se corrigió la supresión de cuenta: exige reautenticación Google antes de borrar y pagina chats, expedientes y visualizaciones para no dejar registros posteriores al primer lote.
+- Se conectó RAG semántico al chat jurídico: recupera hasta cinco fichas del corpus oficial curado y las incorpora al contexto de sistema; si falla embeddings, el chat continúa sin ese contexto.
+- Se amplió el corpus estático de 23 a 26 fichas y se reemplazaron tres enlaces raíz por fichas directas de BACN.
+- Se implementó gestión de miembros de estudios por UID: alta transaccional, cambio de rol y revocación; las invitaciones por correo y la colaboración de expedientes siguen pendientes.
 - Historial completo y trazable: commits sucesivos registrados en `main`; no se creó ninguna rama.
-- **No verificado todavía**: build/tests del commit actual, autenticación Google end-to-end, llamadas Gemini autenticadas, ejecución de producción y comportamiento multiusuario.
+- **No verificado todavía**: build/tests del commit actual, autenticación Google end-to-end, llamadas Gemini autenticadas, ejecución de producción y comportamiento multiusuario. GitHub no reportó workflow runs ni status checks; no afirmar CI PASS.
 - **No autorizado/ejecutado**: activación de Storage, facturación, modelos pagos, publicación o cambios de datos de usuarios.
 
 ---
@@ -413,7 +417,7 @@ Existen **10 índices compuestos** (`queryScope: COLLECTION`), todos por `ownerI
 
 ### Altos
 4. **COMPLETADO EN CÓDIGO**: `server.ts` inicia con `import "dotenv/config"` antes de importar módulos que leen `GEMINI_API_KEY` (commit `59fd739`).
-5. **Implementar gestión de miembros en `AccountView.tsx`**: invitar por UID/email, cambiar roles y revocar acceso usando `writeBatch` atómico sincronizado con `memberUids` y `memberCount`.
+5. **PARCIAL / IMPLEMENTADO EN CÓDIGO**: `AccountView.tsx` permite alta por UID, cambio de roles y revocación; altas/bajas usan transacciones para mantener `memberUids` y `memberCount`. Falta invitación por correo con aceptación verificable.
 6. **Definir estrategia real de colaboración multiusuario (estudios)**: si dos abogados de la misma organización deben compartir expedientes, crear colecciones compartidas o duplicar reglas bajo `/organizations/{orgId}/...` con control RBAC (actualmente todo vive en `/users/{uid}/...`).
 7. **COMPLETADO**: código sincronizado y actualizado directamente en `paranderi2014-1/App_web`, rama `main`; se mantiene el trabajo directo en la rama principal.
 8. **Inicializar Firebase Storage y desplegar `storage.rules`** cuando se autorice almacenar archivos originales (PDF/DOCX/imágenes) en la nube.
@@ -467,7 +471,7 @@ Existen **10 índices compuestos** (`queryScope: COLLECTION`), todos por `ownerI
 3. **Prueba integral real (Smoke Test E2E)**: iniciar sesión con Google en la URL desplegada, validar bootstrap `personal_{uid}`, ejecutar al menos una operación real en Chat Ley Py, Expedientes (PDF/DOCX), Redactor, Investigación web, Búsqueda semántica, Calculadoras y Cuenta (exportación JSON + modo oscuro + recarga).
 4. **Habilitación opcional de Storage y modelos pagos**: solo cuando decidas activar facturación, inicializar Storage + desplegar `storage.rules` y configurar `ENABLE_PAID_MODELS="true"`.
 5. **Evolución SaaS multiusuario** *(fase siguiente)*: agregar UI de invitación/revocación de miembros en `AccountView.tsx` y definir si los expedientes del estudio pasarán a rutas compartidas bajo `/organizations/{orgId}/...`.
-6. **PARCIAL**: `security_spec.md` y `README.md` actualizados; sincronización en `main` y workflow CI agregados. Falta ESLint de TypeScript/React, E2E y ampliación jurídica sustentada en fuentes oficiales.
+6. **PARCIAL**: `security_spec.md` y `README.md` actualizados; sincronización en `main` y workflow CI agregado. GitHub no devolvió ejecuciones ni checks para los commits consultados; falta verificar que Actions esté habilitado, ESLint de TypeScript/React, E2E y ampliar jurisprudencia real con fuentes oficiales.
 7. **Publicación controlada**: publicar una vez completados los pasos 1–3, verificando dominio autorizado en Firebase Auth y cuotas de Gemini/Firestore.
 
 ---
