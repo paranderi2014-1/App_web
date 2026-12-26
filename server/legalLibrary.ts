@@ -6,11 +6,11 @@ type LegalLibraryData={coverageStatus:string;coverageNote:string;verificationPol
 const DATA_PATH=path.resolve(process.cwd(),"data/legal/paraguay-cpc-1337-1988.json");
 let cachedData:LegalLibraryData|null=null;
 function loadData():LegalLibraryData{if(cachedData)return cachedData;cachedData=JSON.parse(fs.readFileSync(DATA_PATH,"utf8")) as LegalLibraryData;return cachedData;}
-function normalize(value:string):string{return value.normalize("NFD").replace(/\\p{Diacritic}/gu,"").toLowerCase();}
+function normalize(value:string):string{return value.normalize("NFD").replace(/\p{Diacritic}/gu,"").toLowerCase();}
 export function getLegalLibraryDocument(id:string):LegalDocument|null{const d=loadData();return [...d.documents,...d.amendments,...d.cases].find(x=>x.id===id)??null;}
 export function searchLegalLibrary(query:string,limit=20){
  const d=loadData(),clean=query.trim(),q=normalize(clean),terms=q.split(/[^a-z0-9]+/).filter(x=>x.length>2);
- const n=q.match(/\\bart(?:iculo)?\\.?\\s*(\\d{1,4})\\b/)?.[1],base=d.documents.find(x=>x.id==="py-law-1337-1988");
+ const n=q.match(/\bart(?:iculo)?\.?\s*(\d{1,4})\b/)?.[1],base=d.documents.find(x=>x.id==="py-law-1337-1988");
  const hits:Array<Record<string,unknown>>=[];
  if(base&&n){
   const a=(base.articles??[]).find(x=>x.number===n);
