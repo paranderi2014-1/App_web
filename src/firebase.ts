@@ -86,16 +86,12 @@ export async function clearCacheIfAccountSwitched(nextUid: string): Promise<bool
 }
 
 export async function clearCacheOnSignOut(): Promise<void> {
-  setStoredLastUid(null);
-  try {
-    // Note: we clear only when terminating on logout would disrupt current tab state;
-    // leaving UID unset forces a full clean wipe if another account subsequently signs in.
-    if (typeof indexedDB !== "undefined" && typeof indexedDB.databases === "function") {
-      // Best-effort awareness only; actual clear happens atomically via clearCacheIfAccountSwitched
-    }
-  } catch {
-    // Ignore
-  }
+  // Keep the last authenticated UID as a sentinel. On the next sign-in,
+  // clearCacheIfAccountSwitched() compares it with the new UID and wipes the
+  // persistent Firestore cache before the new account can read cached records.
+  // Removing this key here would disable that account-switch safeguard.
+  const previousUid = getStoredLastUid();
+  if (previousUid) setStoredLastUid(previousUid);
 }
 
 export enum OperationType {
