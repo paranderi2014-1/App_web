@@ -453,7 +453,7 @@ Existen **10 índices compuestos** (`queryScope: COLLECTION`), todos por `ownerI
 | `server/auth.ts` | Middleware Auth + membresías en vivo | Protege todas las rutas IA y WebSocket de `server.ts`. |
 | `server/security.ts` | Validación Zod, archivos, rate limits y origen | Importado por `server.ts` y probado por `tests/unit.test.ts`. |
 
-> **Desactualización documental menor**: `security_spec.md` solo enumera las 6 colecciones iniciales (`profile`, `chats`, `messages`, `documents`, `drafts`, `corpus`) y no menciona las incorporadas después (`qa`, `researches`, `visuals`, `voiceSessions`, `calculations`, `organizations`, `members`, `auditLogs`, `usage`).
+> **Actualización documental**: `security_spec.md` fue ampliado el 26-12-2026 para incluir las rutas actuales, controles de acceso, estado real de despliegue y pendientes de persistencia y colaboración.
 
 ---
 
