@@ -33,13 +33,19 @@ export function ResearchView({
   capabilities,
   orgId,
 }: ResearchViewProps) {
-  const [tab, setTab] = useState<"web" | "deep">("web");
+  const [tab, setTab] = useState<"web" | "deep" | "library">("web");
   const [webQuery, setWebQuery] = useState("");
   const [focus, setFocus] = useState("legislacion");
   const [webLoading, setWebLoading] = useState(false);
   const [webError, setWebError] = useState("");
   const [webReport, setWebReport] = useState("");
   const [webSources, setWebSources] = useState<CitationSource[]>([]);
+  const [libraryQuery, setLibraryQuery] = useState("");
+  const [libraryLoading, setLibraryLoading] = useState(false);
+  const [libraryError, setLibraryError] = useState("");
+  const [libraryHits, setLibraryHits] = useState<any[]>([]);
+  const [libraryDocument, setLibraryDocument] = useState<any | null>(null);
+
 
   const [deepPrompt, setDeepPrompt] = useState("");
   const [collaborative, setCollaborative] = useState(true);
@@ -125,6 +131,29 @@ export function ResearchView({
     } finally {
       setWebLoading(false);
     }
+  };
+
+  const runLibrarySearch = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!libraryQuery.trim() || libraryLoading) return;
+    if (!isAuthenticated) { setLibraryError("Inicia sesión para consultar la biblioteca jurídica."); onRequireSignIn?.(); return; }
+    setLibraryLoading(true); setLibraryError(""); setLibraryDocument(null);
+    try {
+      const res = await authenticatedFetch("/api/legal/library/search", { method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({query:libraryQuery.trim(),limit:20}) });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "No se pudo consultar la biblioteca jurídica.");
+      setLibraryHits(Array.isArray(data.hits)?data.hits:[]);
+      if (!Array.isArray(data.hits)||data.hits.length===0) setLibraryError("No se encontraron coincidencias en el corpus documental piloto.");
+    } catch(err:any) { setLibraryError(err?.message||"Error al consultar la biblioteca jurídica."); }
+    finally { setLibraryLoading(false); }
+  };
+  const openLibraryDocument = async (id:string) => {
+    try {
+      const res=await authenticatedFetch(`/api/legal/library/documents/${encodeURIComponent(id)}`);
+      const data=await res.json();
+      if(!res.ok)throw new Error(data.error||"No se pudo abrir el documento.");
+      setLibraryDocument(data.document??null);
+    } catch(err:any) { setLibraryError(err?.message||"No se pudo abrir el documento completo."); }
   };
 
   const startPolling = (id: string, recordId: string, promptText: string) => {
@@ -270,6 +299,7 @@ export function ResearchView({
           >
             Investigación profunda {!deepEnabled ? "(desactivado)" : ""}
           </button>
+          <button type="button" onClick={() => setTab("library")} className={`px-3.5 py-1.5 text-xs font-medium rounded-sm cursor-pointer ${tab==="library"?"bg-white text-[#111827]":"text-[#4B5563]"}`}>Biblioteca documental</button>
         </div>
       </div>
 
@@ -351,7 +381,7 @@ export function ResearchView({
             </div>
           )}
         </div>
-      ) : (
+      ) : tab === "deep" ? (
         <div className="space-y-6">
           {!deepEnabled ? (
             <div className="bg-white border border-[#E5E7EB] p-6 space-y-2">
@@ -490,6 +520,30 @@ export function ResearchView({
               </aside>
             </div>
           )}
+        </div>
+      ) : (
+        <div className="space-y-6">
+          <div className="bg-white border border-[#E5E7EB] p-6 space-y-3">
+            <h2 className="text-sm font-semibold text-[#111827]">Biblioteca jurídica paraguaya — búsqueda por artículo</h2>
+            <p className="text-xs text-[#6B7280]">Corpus piloto: Código Procesal Civil, Ley N.º 1.337/1988, tres leyes modificatorias, derogación del artículo 701 por Ley N.º 7424/2025 y un fallo CSJ. Cobertura parcial; no equivale a una consolidación integral.</p>
+            <form onSubmit={(e)=>void runLibrarySearch(e)} className="flex flex-col sm:flex-row gap-2">
+              <input value={libraryQuery} onChange={(e)=>setLibraryQuery(e.target.value)} placeholder="Ej. artículo 173, acción autónoma de nulidad, artículo 701" className="flex-1 border border-[#D1D5DB] rounded-md px-3.5 py-2.5 text-sm"/>
+              <button type="submit" disabled={libraryLoading||!libraryQuery.trim()} className="px-5 py-2 text-sm font-medium text-white bg-[#162B4D] disabled:opacity-50 rounded-md">{libraryLoading?"Buscando...":"Buscar en biblioteca"}</button>
+            </form>
+            {libraryError&&<p className="text-xs text-[#9E1B32]">{libraryError}</p>}
+            {libraryHits.length>0&&<div className="space-y-3 pt-2">{libraryHits.map(hit=><article key={hit.id} className="border border-[#E5E7EB] rounded-md p-4 space-y-2">
+              <div className="flex flex-wrap items-start justify-between gap-2"><div><p className="text-xs font-semibold text-[#111827]">{hit.citation||hit.title}</p><p className="text-[11px] text-[#6B7280]">{hit.kind==="article"?"Artículo — texto base":hit.kind==="amendment"?"Ley modificatoria":hit.kind==="repeal"?"Derogación identificada":hit.kind==="case_law"?"Jurisprudencia":"Documento normativo"} · {hit.versionStatus||hit.verificationStatus}</p></div>{hit.kind==="document"&&<button type="button" onClick={()=>void openLibraryDocument(hit.id)} className="text-xs text-[#162B4D] underline">Abrir texto completo</button>}</div>
+              {hit.text&&<p className="text-xs text-[#374151] whitespace-pre-wrap line-clamp-10">{hit.text}</p>}
+              {hit.citationWarning&&<p className="text-[11px] text-[#9E1B32]">{hit.citationWarning}</p>}
+              {hit.sourceUrl&&<a href={hit.sourceUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-[11px] text-[#162B4D] underline">Abrir fuente institucional <ExternalLink className="w-3 h-3"/></a>}
+            </article>)}</div>}
+          </div>
+          {libraryDocument&&<article className="bg-white border border-[#E5E7EB] p-5 space-y-3">
+            <div className="flex flex-wrap justify-between gap-2"><h3 className="text-sm font-semibold text-[#111827]">{libraryDocument.citation||libraryDocument.title}</h3><button type="button" onClick={()=>setLibraryDocument(null)} className="text-xs text-[#6B7280] underline">Cerrar</button></div>
+            <p className="text-[11px] text-[#9E1B32]">{libraryDocument.versionStatus||libraryDocument.verificationStatus} — no está certificado como texto consolidado ni vigente.</p>
+            <div className="max-h-[65vh] overflow-auto border border-[#E5E7EB] p-3"><pre className="text-[11px] leading-relaxed whitespace-pre-wrap font-sans">{libraryDocument.text||"No hay texto íntegro disponible."}</pre></div>
+            {libraryDocument.officialSourceUrl&&<a href={libraryDocument.officialSourceUrl} target="_blank" rel="noopener noreferrer" className="text-xs text-[#162B4D] underline">Consultar fuente oficial original</a>}
+          </article>}
         </div>
       )}
 

@@ -20,6 +20,7 @@ import {
 } from "./server/gemini.ts";
 import { PARAGUAY_LEGAL_CORPUS } from "./server/legalCorpus.ts";
 import { isOfficialParaguayLegalSource } from "./server/legalSources.ts";
+import { getLegalLibraryDocument, searchLegalLibrary } from "./server/legalLibrary.ts";
 import {
   requireAuth,
   verifyBearerToken,
@@ -719,7 +720,21 @@ app.post("/api/drafts/generate", requireAuth, heavyAiLimiter, async (req, res) =
   }
 });
 
-// 5A. Web-grounded legal research
+// 5A. Local article-level Paraguayan legal library (pilot corpus)
+app.post("/api/legal/library/search",requireAuth,researchLimiter,(req,res)=>{
+ const parsed=z.object({query:z.string().trim().min(1).max(500),limit:z.number().int().min(1).max(25).optional().default(20)}).safeParse(req.body);
+ if(!parsed.success){res.status(400).json({error:"Consulta de biblioteca jurídica inválida.",code:"VALIDATION_ERROR"});return;}
+ try{res.json({...searchLegalLibrary(parsed.data.query,parsed.data.limit),consultedAt:new Date().toISOString()});}
+ catch{res.status(503).json({error:"La biblioteca jurídica local no está disponible en este entorno.",code:"LEGAL_LIBRARY_UNAVAILABLE"});}
+});
+app.get("/api/legal/library/documents/:id",requireAuth,standardAiLimiter,(req,res)=>{
+ const id=String(req.params.id??"");
+ if(!/^[a-z0-9-]{3,120}$/i.test(id)){res.status(400).json({error:"Identificador documental inválido.",code:"VALIDATION_ERROR"});return;}
+ try{const document=getLegalLibraryDocument(id);if(!document){res.status(404).json({error:"Documento no encontrado en la biblioteca local.",code:"LEGAL_DOCUMENT_NOT_FOUND"});return;}res.json({document,consultedAt:new Date().toISOString()});}
+ catch{res.status(503).json({error:"La biblioteca jurídica local no está disponible en este entorno.",code:"LEGAL_LIBRARY_UNAVAILABLE"});}
+});
+
+// 5B. Web-grounded legal research
 app.post("/api/research/web", requireAuth, researchLimiter, async (req, res) => {
   const parsed = WebResearchRequestSchema.safeParse(req.body);
   if (!parsed.success) {

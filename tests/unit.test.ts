@@ -27,6 +27,7 @@ import { partitionMigrationItems } from "../src/utils/migration.ts";
 import { verifyLiveOrgMembership } from "../server/auth.ts";
 import { PARAGUAY_LEGAL_CORPUS } from "../server/legalCorpus.ts";
 import { isOfficialParaguayLegalSource } from "../server/legalSources.ts";
+import { getLegalLibraryDocument, searchLegalLibrary } from "../server/legalLibrary.ts";
 
 test("security: PDF magic bytes reject spoofed extensions", () => {
   const fakePdf = Buffer.from("not a pdf at all");
@@ -300,3 +301,9 @@ test("legal sources: only HTTPS official Paraguayan institutional domains are ac
   assert.equal(isOfficialParaguayLegalSource("https://bacn.gov.py:8443/"), false);
   assert.equal(isOfficialParaguayLegalSource("not-a-url"), false);
 });
+
+
+test("legal library: CPC full text is indexed without claiming current consolidation",()=>{const doc=getLegalLibraryDocument("py-law-1337-1988");assert.ok(doc);assert.equal(doc?.versionStatus,"ORIGINAL_TEXT_NOT_CONSOLIDATED");assert.ok(typeof doc?.text==="string"&&doc.text.length>300000);assert.ok((doc?.articles as Array<unknown>)?.length>800);});
+test("legal library: article 173 returns base text and identified amendment separately",()=>{const r=searchLegalLibrary("artículo 173");assert.ok(r.hits.some(h=>h.kind==="article"&&h.articleNumber==="173"));assert.ok(r.hits.some(h=>h.kind==="amendment"&&h.citation==="Ley N.º 4867/2013"));});
+test("legal library: article 701 surfaces express repeal by Law 7424/2025",()=>{const r=searchLegalLibrary("artículo 701");assert.ok(r.hits.some(h=>h.kind==="amendment"&&h.citation==="Ley N.º 5330/2014"));assert.ok(r.hits.some(h=>h.kind==="repeal"&&h.citation.includes("7424/2025")));});
+test("legal library: CSJ case keeps OCR warning visible",()=>{const d=getLegalLibraryDocument("py-csj-58859");assert.equal(d?.textQuality,"OCR_AND_LAYOUT_ERRORS_PRESENT");assert.ok(String(d?.citationWarning).includes("OCR"));});
