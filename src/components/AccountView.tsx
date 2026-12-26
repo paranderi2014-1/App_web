@@ -452,24 +452,117 @@ export function AccountView({
               </div>
             )}
 
-            {members.length > 0 && (
-              <div className="space-y-2 pt-2 border-t border-[#E5E7EB]">
+            <div className="space-y-3 pt-2 border-t border-[#E5E7EB]">
+              <div>
                 <h3 className="text-xs font-semibold text-[#374151]">Miembros y roles (RBAC)</h3>
+                <p className="text-[11px] text-[#6B7280]">
+                  {members.length} miembro(s) registrados. Solo owner/admin puede gestionar accesos.
+                </p>
+              </div>
+              {members.length > 0 && (
                 <div className="divide-y divide-[#E5E7EB] border border-[#E5E7EB]">
                   {members.map((m) => (
-                    <div key={m.uid} className="px-4 py-2.5 flex items-center justify-between text-xs">
-                      <div>
+                    <div key={m.uid} className="px-3 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs">
+                      <div className="min-w-0">
                         <p className="font-medium text-[#111827]">{m.displayName || m.email}</p>
                         <p className="text-[#6B7280]">{m.email}</p>
+                        <p className="text-[10px] text-[#9CA3AF] font-mono break-all">{m.uid}</p>
                       </div>
-                      <span className="font-mono uppercase text-[11px] text-[#162B4D]">
-                        {m.role}
-                      </span>
+                      {canManageMembers && m.role !== "owner" ? (
+                        <div className="flex items-center gap-2">
+                          <select
+                            value={m.role}
+                            disabled={Boolean(memberActionUid)}
+                            onChange={(e) =>
+                              void handleChangeMemberRole(m, e.target.value as Exclude<OrgRole, "owner">)
+                            }
+                            className="border border-[#D1D5DB] bg-white rounded-md px-2 py-1.5 text-xs"
+                            aria-label={`Rol de ${m.displayName || m.email}`}
+                          >
+                            <option value="admin">Administrador</option>
+                            <option value="abogado">Abogado</option>
+                            <option value="asistente">Asistente</option>
+                            <option value="lectura">Solo lectura</option>
+                          </select>
+                          <button
+                            type="button"
+                            disabled={Boolean(memberActionUid)}
+                            onClick={() => setMemberDeleteTarget(m)}
+                            className="px-2 py-1.5 border border-[#E5B7BF] text-[#9E1B32] rounded-md disabled:opacity-50"
+                            aria-label={`Revocar acceso de ${m.email}`}
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      ) : (
+                        <span className="font-mono uppercase text-[11px] text-[#162B4D]">
+                          {m.role}
+                        </span>
+                      )}
                     </div>
                   ))}
                 </div>
-              </div>
-            )}
+              )}
+              {canManageMembers && (
+                <form onSubmit={(e) => void handleAddMember(e)} className="grid grid-cols-1 sm:grid-cols-2 gap-2 border border-[#E5E7EB] p-3">
+                  <label className="text-[11px] text-[#374151]">
+                    UID de Firebase
+                    <input
+                      required
+                      value={memberUidInput}
+                      onChange={(e) => setMemberUidInput(e.target.value)}
+                      placeholder="UID del usuario"
+                      className="mt-1 w-full border border-[#D1D5DB] rounded-md px-2.5 py-2 text-xs"
+                    />
+                  </label>
+                  <label className="text-[11px] text-[#374151]">
+                    Correo de la cuenta
+                    <input
+                      required
+                      type="email"
+                      value={memberEmailInput}
+                      onChange={(e) => setMemberEmailInput(e.target.value)}
+                      placeholder="abogado@estudio.com"
+                      className="mt-1 w-full border border-[#D1D5DB] rounded-md px-2.5 py-2 text-xs"
+                    />
+                  </label>
+                  <label className="text-[11px] text-[#374151]">
+                    Nombre visible
+                    <input
+                      value={memberNameInput}
+                      onChange={(e) => setMemberNameInput(e.target.value)}
+                      placeholder="Nombre y apellido"
+                      className="mt-1 w-full border border-[#D1D5DB] rounded-md px-2.5 py-2 text-xs"
+                    />
+                  </label>
+                  <label className="text-[11px] text-[#374151]">
+                    Rol
+                    <select
+                      value={memberRoleInput}
+                      onChange={(e) => setMemberRoleInput(e.target.value as Exclude<OrgRole, "owner">)}
+                      className="mt-1 w-full border border-[#D1D5DB] bg-white rounded-md px-2.5 py-2 text-xs"
+                    >
+                      <option value="abogado">Abogado</option>
+                      <option value="asistente">Asistente</option>
+                      <option value="lectura">Solo lectura</option>
+                      <option value="admin">Administrador</option>
+                    </select>
+                  </label>
+                  <div className="sm:col-span-2 flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-[10px] text-[#6B7280]">
+                      No se envía invitación por correo. El usuario debe facilitar su UID y acceder con esa cuenta Google.
+                    </p>
+                    <button
+                      type="submit"
+                      disabled={memberBusy || !memberUidInput.trim() || !memberEmailInput.trim()}
+                      className="px-3.5 py-2 text-xs font-medium text-white bg-[#162B4D] hover:bg-[#0F1F3A] disabled:opacity-50 rounded-md"
+                    >
+                      {memberBusy ? "Agregando..." : "Agregar miembro"}
+                    </button>
+                  </div>
+                </form>
+              )}
+            </div>
 
             {auditLogs.length > 0 && (
               <div className="space-y-2 pt-2 border-t border-[#E5E7EB]">
@@ -587,6 +680,15 @@ export function AccountView({
           </section>
         </>
       )}
+
+      <ConfirmDialog
+        open={Boolean(memberDeleteTarget)}
+        title="¿Revocar el acceso de este miembro?"
+        description={`Se quitará a ${memberDeleteTarget?.displayName || memberDeleteTarget?.email || "este usuario"} de la organización activa. Sus datos personales no se eliminarán.`}
+        confirmLabel={memberDeleteBusy ? "Revocando..." : "Revocar acceso"}
+        onConfirm={() => void handleRemoveMember()}
+        onCancel={() => setMemberDeleteTarget(null)}
+      />
 
       <ConfirmDialog
         open={deleteOpen}
