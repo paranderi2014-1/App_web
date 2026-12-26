@@ -26,6 +26,7 @@ import {
 import { partitionMigrationItems } from "../src/utils/migration.ts";
 import { verifyLiveOrgMembership } from "../server/auth.ts";
 import { PARAGUAY_LEGAL_CORPUS } from "../server/legalCorpus.ts";
+import { isOfficialParaguayLegalSource } from "../server/legalSources.ts";
 
 test("security: PDF magic bytes reject spoofed extensions", () => {
   const fakePdf = Buffer.from("not a pdf at all");
@@ -286,4 +287,16 @@ test("legal corpus: unique IDs, valid official HTTPS URLs, legal statuses, and c
   assert.ok(byId.get("acordada-1870-feria-2027")?.sourceUrl.includes("pj.gov.py"));
   assert.ok(byId.get("cp-art-187")?.citation.includes("187"));
   assert.ok(!byId.get("cp-art-187")?.citation.includes("184a"));
+});
+
+test("legal sources: only HTTPS official Paraguayan institutional domains are accepted", () => {
+  assert.equal(isOfficialParaguayLegalSource("https://www.bacn.gov.py/leyes-paraguayas/"), true);
+  assert.equal(isOfficialParaguayLegalSource("https://www.csj.gov.py/legislacion/"), true);
+  assert.equal(isOfficialParaguayLegalSource("https://pj.gov.py/jurisprudencia"), true);
+  assert.equal(isOfficialParaguayLegalSource("http://www.bacn.gov.py/leyes"), false);
+  assert.equal(isOfficialParaguayLegalSource("https://bacn.gov.py.evil.example/"), false);
+  assert.equal(isOfficialParaguayLegalSource("https://evil-bacn.gov.py/"), false);
+  assert.equal(isOfficialParaguayLegalSource("https://user:pass@bacn.gov.py/"), false);
+  assert.equal(isOfficialParaguayLegalSource("https://bacn.gov.py:8443/"), false);
+  assert.equal(isOfficialParaguayLegalSource("not-a-url"), false);
 });
