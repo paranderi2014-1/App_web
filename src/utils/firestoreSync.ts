@@ -1382,6 +1382,104 @@ export async function loadOrgMembers(orgId: string): Promise<OrgMember[]> {
   });
 }
 
+const MANAGED_ORG_ROLES = new Set<OrgRole>(["admin", "abogado", "asistente", "lectura"]);
+
+export async function addOrganizationMember(
+  orgId: string,
+  member: { uid: string; email: string; displayName: string; role: Exclude<OrgRole, "owner"> }
+): Promise<void> {
+  const safeOrgId = safeId(orgId, "org");
+  const memberUid = member.uid.trim();
+  const email = member.email.trim().toLowerCase();
+  if (!/^[a-zA-Z0-9_-]{3,128}$/.test(memberUid)) {
+    throw new Error("El UID de Firebase del miembro no tiene un formato válido.");
+  }
+  if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email) || email.length > 200) {
+    throw new Error("El correo del miembro no tiene un formato válido.");
+  }
+  if (!MANAGED_ORG_ROLES.has(member.role)) {
+    throw new Error("El rol solicitado no está permitido.");
+  }
+
+  const orgRef = doc(db, "organizations", safeOrgId);
+  const memberRef = doc(db, `organizations/${safeOrgId}/members`, memberUid);
+  const [orgSnap, memberSnap] = await Promise.all([
+    withRetry(() => getDoc(orgRef)),
+    withRetry(() => getDoc(memberRef)),
+  ]);
+  if (!orgSnap.exists()) throw new Error("La organización no existe.");
+  if (memberSnap.exists()) throw new Error("Este UID ya pertenece a la organización.");
+
+  const orgData = orgSnap.data();
+  const currentUids = Array.isArray(orgData.memberUids)
+    ? orgData.memberUids.filter((value: unknown): value is string => typeof value === "string")
+    : [];
+  if (currentUids.length >= 50) throw new Error("La organización alcanzó el límite de 50 miembros.");
+  const nextUids = [...currentUids, memberUid];
+  const batch = writeBatch(db);
+  batch.update(orgRef, {
+    memberUids: nextUids,
+    memberCount: nextUids.length,
+    updatedAt: serverTimestamp(),
+  });
+  batch.set(memberRef, {
+    uid: memberUid,
+    email: clampStr(email, 200),
+    displayName: clampStr(member.displayName.trim() || email.split("@")[0], 120),
+    role: member.role,
+    joinedAt: serverTimestamp(),
+  });
+  await withRetry(() => batch.commit());
+}
+
+export async function updateOrganizationMemberRole(
+  orgId: string,
+  ownerUid: string,
+  memberUid: string,
+  role: Exclude<OrgRole, "owner">
+): Promise<void> {
+  const safeOrgId = safeId(orgId, "org");
+  const targetUid = safeId(memberUid, "uid");
+  if (targetUid === ownerUid) throw new Error("No se puede modificar el rol del propietario.");
+  if (!MANAGED_ORG_ROLES.has(role)) throw new Error("El rol solicitado no está permitido.");
+  const orgSnap = await withRetry(() => getDoc(doc(db, "organizations", safeOrgId)));
+  if (!orgSnap.exists()) throw new Error("La organización no existe.");
+  if (orgSnap.data().ownerId === targetUid) throw new Error("No se puede modificar el rol del propietario.");
+  await withRetry(() =>
+    updateDoc(doc(db, `organizations/${safeOrgId}/members`, targetUid), { role })
+  );
+}
+
+export async function removeOrganizationMember(
+  orgId: string,
+  ownerUid: string,
+  memberUid: string
+): Promise<void> {
+  const safeOrgId = safeId(orgId, "org");
+  const targetUid = safeId(memberUid, "uid");
+  if (targetUid === ownerUid) throw new Error("El propietario no puede quitarse de la organización.");
+  const orgRef = doc(db, "organizations", safeOrgId);
+  const memberRef = doc(db, `organizations/${safeOrgId}/members`, targetUid);
+  const orgSnap = await withRetry(() => getDoc(orgRef));
+  if (!orgSnap.exists()) throw new Error("La organización no existe.");
+  if (orgSnap.data().ownerId === targetUid) {
+    throw new Error("El propietario no puede ser eliminado de la organización.");
+  }
+  const currentUids = Array.isArray(orgSnap.data().memberUids)
+    ? orgSnap.data().memberUids.filter((value: unknown): value is string => typeof value === "string")
+    : [];
+  if (!currentUids.includes(targetUid)) return;
+  const nextUids = currentUids.filter((uid) => uid !== targetUid);
+  const batch = writeBatch(db);
+  batch.update(orgRef, {
+    memberUids: nextUids,
+    memberCount: nextUids.length,
+    updatedAt: serverTimestamp(),
+  });
+  batch.delete(memberRef);
+  await withRetry(() => batch.commit());
+}
+
 export async function logAuditEvent(
   orgId: string,
   user: User,
