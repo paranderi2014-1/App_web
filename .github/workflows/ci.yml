@@ -34,5 +34,20 @@ jobs:
         run: npm test
       - name: Production build
         run: npm run build
+      - name: Production server smoke test
+        run: |
+          GEMINI_API_KEY=ci-placeholder APP_URL=http://127.0.0.1:3000 NODE_ENV=production PORT=3000 npm run start > /tmp/lexia-server.log 2>&1 &
+          SERVER_PID=$!
+          trap 'kill "$SERVER_PID" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 30); do
+            if curl --silent --fail http://127.0.0.1:3000/api/health > /tmp/lexia-health.json; then break; fi
+            if ! kill -0 "$SERVER_PID" 2>/dev/null; then cat /tmp/lexia-server.log; exit 1; fi
+            sleep 1
+          done
+          test -s /tmp/lexia-health.json || { cat /tmp/lexia-server.log; exit 1; }
+          cat /tmp/lexia-health.json | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{if(JSON.parse(s).ok!==true)process.exit(1)})'
+          curl --silent --show-error --fail http://127.0.0.1:3000/api/corpus | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const x=JSON.parse(s);if(!Array.isArray(x.items)||x.items.length!==26)process.exit(1)})'
+          STATUS=$(curl --silent --output /tmp/lexia-unauth.json --write-out "%{http_code}" -X POST http://127.0.0.1:3000/api/chat -H "Content-Type: application/json" -d '{}')
+          test "$STATUS" = "401"
       - name: Firestore and Storage rules tests
         run: npx --yes firebase-tools emulators:exec --project lex-ia-paraguay-test --only firestore,storage "node --import tsx --test firestore.rules.test.ts storage.rules.test.ts"
