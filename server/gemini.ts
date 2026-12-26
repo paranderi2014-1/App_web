@@ -174,7 +174,6 @@ export function isValidModelId(model: string): boolean {
     "gemini-helium",
     "gemini-3.5-flash-lite",
     "gemini-4-carbon",
-    "gemini-4-neon",
   ]);
   return allowed.has(model);
 }
