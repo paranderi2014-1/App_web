@@ -1,25 +1,101 @@
-# Security Specification — Lex IA Paraguay Firestore Rules
+# Especificación de seguridad — Lex IA Paraguay
 
-## 1. Data Invariants
-- All legal records (`profile`, `chats`, `messages`, `documents`, `drafts`, `corpus`) live strictly inside `/users/{userId}/...`.
-- Only the authenticated, email-verified owner (`request.auth.uid == userId && request.auth.token.email_verified == true`) can read, list, create, update, or delete their own records.
-- Every `ownerId` / `uid` field must match `request.auth.uid` on create and remain immutable on update.
-- `createdAt` must equal `request.time` on create and remain immutable on update; `updatedAt` must equal `request.time` on create and update.
-- Document IDs must match `^[a-zA-Z0-9_\-]+$` and be at most 128 characters.
-- No shadow/unknown fields are allowed on create (`hasOnly`) or update (`affectedKeys().hasOnly()`).
-- Messages inside `/users/{userId}/chats/{chatId}/messages/{messageId}` require the parent chat thread to exist (`exists(...)`) and belong to `request.auth.uid`.
-- All strings enforce explicit `.size()` bounds; all arrays enforce bounded lengths and first-element type validation.
+**Estado documental:** actualizada el 26-12-2026 contra `firestore.rules`, `storage.rules` y las pruebas versionadas.  
+**Proyecto Firestore:** `lexia-paraguay-saas`. Las reglas e índices de Firestore fueron desplegados y el usuario confirmó `Deploy complete!` el 26-12-2026. Esto acredita el despliegue, no sustituye las pruebas de integración en producción.
 
-## 2. The "Dirty Dozen" Payloads (Expected: PERMISSION_DENIED)
-1. **Unauthenticated read/write** to `/users/u1/drafts/d1`.
-2. **Cross-user read** of `/users/u2/profile/info` by `u1`.
-3. **Cross-user list** scraping `/users/u2/documents` by `u1`.
-4. **Unverified email write** creating `/users/u1/drafts/d1` with `email_verified: false`.
-5. **Identity spoofing on create**: `ownerId: "u2"` inside `/users/u1/drafts/d1`.
-6. **Shadow/ghost field on create**: adding `isAdmin: true` to `/users/u1/profile/info`.
-7. **Shadow/ghost field on update**: updating `title` and `verified: true` on `/users/u1/drafts/d1`.
-8. **Immutable field tampering**: modifying `ownerId` or `createdAt` during update of `/users/u1/chats/c1`.
-9. **Client-forged timestamp**: setting `createdAt` to a past timestamp instead of `request.time`.
-10. **ID poisoning**: creating a document with ID exceeding 128 chars or containing special chars (`../bad!`).
-11. **Oversized payload / array**: `content` exceeding 50,000 chars or `partes` array exceeding 50 items.
-12. **Orphaned message write**: creating `/users/u1/chats/nonexistent/messages/m1` without an existing parent chat document.
+## 1. Principios obligatorios
+
+- Denegación por defecto en Firestore y Storage.
+- Toda operación de datos personales requiere identidad Firebase autenticada y correo verificado.
+- Los documentos de `/users/{uid}/...` solo son accesibles por el mismo UID.
+- `ownerId`, `uid`, `orgId` y `createdAt` son inmutables donde así lo establecen las reglas.
+- Los campos desconocidos quedan rechazados mediante `hasOnly`; las actualizaciones limitan sus claves modificables con `affectedKeys().hasOnly()`.
+- Los IDs, textos, arrays, mapas y archivos tienen límites de tamaño y formato.
+- Las membresías de organizaciones se comprueban en vivo en el backend; no se confía en claims de organización potencialmente obsoletos.
+- Nunca habilitar facturación, modelos pagos, Storage o servicios de costo desde CI.
+
+## 2. Colecciones Firestore protegidas
+
+| Ruta | Acceso principal |
+| --- | --- |
+| `users/{uid}/profile/{docId}` | Propietario; singleton `info`. |
+| `users/{uid}/chats/{chatId}` | Propietario; campos y contador validados. |
+| `users/{uid}/chats/{chatId}/messages/{messageId}` | Propietario; requiere chat padre y bloquea mensajes huérfanos. |
+| `users/{uid}/documents/{documentId}` | Propietario; límites de metadatos, arrays y texto. |
+| `users/{uid}/documents/{documentId}/qa/{qaId}` | Propietario; requiere expediente padre. |
+| `users/{uid}/drafts/{draftId}` | Propietario; contenido limitado a 50.000 caracteres. |
+| `users/{uid}/corpus/{corpusId}` | Propietario; notas y cláusulas propias. |
+| `users/{uid}/researches/{researchId}` | Propietario; investigación web/profunda. |
+| `users/{uid}/visuals/{visualId}` | Propietario; registros de visualizaciones. |
+| `users/{uid}/voiceSessions/{sessionId}` | Propietario; transcripciones limitadas. |
+| `users/{uid}/calculations/{calcId}` | Propietario; cálculos laborales y procesales. |
+| `organizations/{orgId}` | Miembros verificados; administración restringida a owner/admin. |
+| `organizations/{orgId}/members/{uid}` | Miembros; altas y cambios de rol sujetos a RBAC e invariantes. |
+| `organizations/{orgId}/auditLogs/{logId}` | Miembros; escritura inmutable, sin update/delete. |
+| `organizations/{orgId}/usage/{monthKey}` | Miembros; contadores no negativos y monótonos. |
+
+## 3. Invariantes de organizaciones
+
+- El propietario de una organización no puede ser sustituido ni degradado.
+- La lista `memberUids` y `memberCount` deben permanecer sincronizados.
+- La creación inicial de organización y su miembro owner se realiza en una operación atómica.
+- Un administrador no puede crear otro owner ni modificar la membresía del propietario.
+- El borrado de un miembro requiere que ya no figure en `memberUids`.
+- El espacio personal `personal_{uid}` pertenece exclusivamente al UID autenticado.
+- Los registros de auditoría son append-only.
+- Los documentos y expedientes actuales permanecen bajo `users/{uid}`; no se comparten automáticamente entre miembros de un estudio. Compartirlos requiere un diseño RBAC y reglas específicas, no una relajación de las reglas actuales.
+
+## 4. Archivos y Storage
+
+- Backend: máximo 20 MB por archivo; validación de extensión, MIME y magic bytes; protección de archivos OOXML contra ZIP bombs.
+- Firestore almacena metadatos y vistas previas, no debe suponerse que conserva el binario original.
+- `storage.rules` define rutas privadas por UID y límites de tamaño/tipo.
+- **Storage no se considera inicializado, habilitado ni desplegado**. No desplegar sus reglas ni activar el bucket sin autorización específica y verificación de costos.
+
+## 5. API y WebSockets
+
+- Las rutas de IA requieren Firebase ID Token, correo verificado y rate limiting.
+- Las organizaciones no se autorizan solo con claims: el backend consulta la membresía actual en Firestore mediante el token del usuario.
+- WebSockets exigen Origin válido y primer mensaje de autenticación; el token no se transmite por query string.
+- Límites de payload, sesiones por IP/UID, duración y frecuencia de mensajes.
+- Las claves Gemini son exclusivamente de servidor y nunca deben aparecer en el bundle del cliente.
+- Los límites de rate limiting y el registro de propiedad de Deep Research están en memoria de proceso; no son compartidos entre réplicas y el registro de Deep Research se pierde al reiniciar. No escalar horizontalmente estas funciones como si fueran persistentes hasta implementar almacenamiento compartido y probarlo.
+
+## 6. Casos negativos obligatorios
+
+Los siguientes casos deben fallar con `PERMISSION_DENIED` o rechazo equivalente:
+
+1. Lectura/escritura sin autenticación.
+2. Acceso de un usuario a `users/{otroUid}/...`.
+3. Listado de expedientes de otro usuario.
+4. Escritura de usuario con correo no verificado.
+5. Suplantación de `ownerId` o `uid`.
+6. Campos extra no permitidos en creación o actualización.
+7. Alteración de `createdAt`, `ownerId` u otros campos inmutables.
+8. IDs inválidos o superiores al límite.
+9. Textos, arrays, mapas o archivos que excedan límites.
+10. Creación de mensajes sin chat padre.
+11. Acceso a una organización por persona que no es miembro.
+12. Escalada de privilegios o alteración del owner.
+13. Modificación o borrado de audit logs.
+14. Decremento o falsificación de contadores de uso.
+15. Lectura/escritura de rutas no declaradas.
+
+## 7. Comandos de validación
+
+```bash
+npm run lint
+npm test
+npm run build
+npm run test:rules
+```
+
+`npm run test:rules` inicia Firebase Emulator Suite para Firestore y Storage. Estas pruebas no despliegan reglas en Firebase real. El workflow de GitHub Actions debe ejecutar validaciones y emuladores solamente; nunca debe desplegar reglas, publicar servicios ni activar facturación.
+
+## 8. Pendientes explícitos
+
+- Persistir rate limits y propiedad de Deep Research si se requiere operar con múltiples instancias.
+- Implementar invitaciones y administración de miembros solo con flujo verificable de aceptación por email/UID y transacciones atómicas; no simular invitaciones con cambios locales.
+- Diseñar almacenamiento compartido por organización si el producto decide compartir expedientes.
+- Habilitar Storage únicamente con decisión expresa, presupuesto y pruebas de seguridad.
+- Ejecutar pruebas reales de autenticación Google, Gemini, CRUD, cambio de cuenta y aislamiento entre dos cuentas antes de publicar.
