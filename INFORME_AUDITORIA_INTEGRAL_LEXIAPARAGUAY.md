@@ -476,3 +476,34 @@ Existen **10 índices compuestos** (`queryScope: COLLECTION`), todos por `ownerI
 
 ---
 *Informe actualizado el 26-12-2026. CI run #46 confirma typecheck, 16 pruebas unitarias, build, smoke test del servidor y 15 pruebas de reglas en emuladores; quedan pendientes autenticación Google/OAuth, Gemini autenticado y E2E.*
+
+
+---
+
+## 13. BIBLIOTECA JURÍDICA — FASE PILOTO (26-12-2026)
+
+### Implementado en `main`
+- Nuevo módulo `server/legalLibrary.ts`: búsqueda local por artículo, texto y documento; separación de texto base, leyes modificatorias, derogaciones y decisiones judiciales; etiquetas explícitas de verificación.
+- Nuevas rutas autenticadas:
+  - `POST /api/legal/library/search`
+  - `GET /api/legal/library/documents/:id`
+- Nueva pestaña «Biblioteca documental» en Investigación Legal.
+- Corpus `data/legal/paraguay-cpc-1337-1988.json`: reproducción textual de referencia del Código Procesal Civil, Ley N.º 1.337/1988; 836 segmentos de artículos identificados, con cuatro números no detectados por el extractor (39, 344, 402 y 716). El texto proviene de PDF alojado en CONATEL; no se certifica como reproducción íntegra oficial ni como texto consolidado. La ficha BACN enlaza el mismo código.
+- Modificatorias incorporadas con extractos relevantes y enlaces BACN: Ley N.º 4419/2011 (art. 409), Ley N.º 4867/2013 (art. 173), Ley N.º 5330/2014 (art. 701).
+- Ley N.º 7424/2025, art. 200 inc. c): identifica la derogación del art. 701 del CPC y de la modificación por Ley 5330/2014.
+- Nueva alerta: la Gaceta Oficial N.º 342, de 22-12-2026, registra Ley N.º 7758/2026, que modifica y amplía el art. 187 de la Ley 7424/2025. Como su articulado íntegro no fue recuperado, **el efecto temporal de la derogación del art. 701 queda sin determinar**. El sistema no debe afirmar que ya opera.
+- Un registro de jurisprudencia CSJ se incorporó como prueba de recuperación. La extracción contiene errores de OCR; queda excluida de citas automáticas hasta cotejo del original.
+
+### Verificación técnica
+- CI run #59: PASS en TypeScript, 21/21 pruebas unitarias, build de producción, smoke test del servidor y 15/15 pruebas de reglas en emuladores.
+- Run: https://github.com/paranderi2014-1/App_web/actions/runs/52017197881
+- Commit funcional: `db7707b6151c33cba7a0371b6987bf62c2cdd6f7`; correcciones posteriores de búsqueda y tipado en `25d371d1ff964fd3016cfaadaecdf82adeac90d0`.
+
+### Limitaciones jurídicas y próximos pasos
+1. Recuperar el texto íntegro de Ley 7758/2026 desde Gaceta Oficial N.º 342 y determinar el efecto temporal sobre el art. 200 inc. c) de Ley 7424/2025.
+2. Cotejar artículo por artículo el PDF del CPC con la ficha y el PDF descargable de BACN; resolver los cuatro segmentos no detectados.
+3. Completar la búsqueda exhaustiva de todas las modificatorias, derogaciones, suspensiones e interpretaciones aplicables al CPC antes de construir una versión consolidada.
+4. Incorporar recuperación directa de textos íntegros de BACN/CSJ y metadatos verificables de jurisprudencia (Sala, Acuerdo y Sentencia, fecha, expediente, materia y texto original).
+5. Crear y revisar jurídicamente una batería de 100 consultas normativas y 100 consultas jurisprudenciales.
+
+**Estado:** biblioteca piloto funcional en código y validada técnicamente; cobertura jurídica parcial; consolidación y vigencia de normas no certificadas.

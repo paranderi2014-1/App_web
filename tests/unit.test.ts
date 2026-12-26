@@ -307,3 +307,6 @@ test("legal library: CPC full text is indexed without claiming current consolida
 test("legal library: article 173 returns base text and identified amendment separately",()=>{const r=searchLegalLibrary("artículo 173");assert.ok(r.hits.some(h=>h.kind==="article"&&h.articleNumber==="173"));assert.ok(r.hits.some(h=>h.kind==="amendment"&&h.citation==="Ley N.º 4867/2013"));});
 test("legal library: article 701 surfaces express repeal by Law 7424/2025",()=>{const r=searchLegalLibrary("artículo 701");assert.ok(r.hits.some(h=>h.kind==="amendment"&&h.citation==="Ley N.º 5330/2014"));assert.ok(r.hits.some(h=>h.kind==="repeal"&&String(h.citation).includes("7424/2025")));});
 test("legal library: CSJ case keeps OCR warning visible",()=>{const d=getLegalLibraryDocument("py-csj-58859");assert.equal(d?.textQuality,"OCR_AND_LAYOUT_ERRORS_PRESENT");assert.ok(String(d?.citationWarning).includes("OCR"));});
+
+
+test("legal library: Law 7758/2026 is surfaced as a timing issue, not as a repeal conclusion",()=>{const r=searchLegalLibrary("artículo 701");const h=r.hits.find(x=>x.id==="py-law-7758-2026");assert.ok(h);assert.equal(h.kind,"entry_into_force_amendment");assert.ok(String(h.versionStatus).includes("NOT_DETERMINED"));});
