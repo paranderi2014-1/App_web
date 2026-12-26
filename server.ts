@@ -136,6 +136,50 @@ async function getCorpusEmbeddings(): Promise<Array<{ id: string; vector: number
   return corpusEmbeddingCache;
 }
 
+/**
+ * Lightweight RAG for the legal chat. The curated Paraguayan corpus is embedded
+ * once per process and the latest user turns are ranked against it for each chat.
+ * Retrieval is best-effort: if the embedding service is unavailable, ordinary chat
+ * continues and the assistant is instructed not to invent citations.
+ */
+async function getRelevantLegalContext(query: string): Promise<string> {
+  const cleanQuery = query.trim().slice(0, 12000);
+  if (!cleanQuery) return "";
+  try {
+    const [queryResult, corpusVectors] = await Promise.all([
+      ai.models.embedContent({
+        model: "gemini-embedding-2",
+        contents: cleanQuery,
+      }),
+      getCorpusEmbeddings(),
+    ]);
+    const queryVector = Array.from(queryResult.embeddings?.[0]?.values ?? []);
+    if (queryVector.length === 0) return "";
+
+    const ranked = PARAGUAY_LEGAL_CORPUS
+      .map((item, index) => ({
+        item,
+        score: cosineSimilarity(queryVector, corpusVectors[index]?.vector ?? []),
+      }))
+      .sort((a, b) => b.score - a.score)
+      .slice(0, 5);
+
+    if (ranked.length === 0) return "";
+    return (
+      "BASE NORMATIVA PARAGUAYA RECUPERADA (referencia curada; no garantiza por sí sola vigencia ni integridad del texto):\\n" +
+      ranked
+        .map(({ item, score }) =>
+          `[score ${score.toFixed(3)}] ${item.citation} — ${item.title} [${item.status.toUpperCase()}]. Órgano: ${item.organ}. ${item.summary} Fuente oficial: ${item.sourceUrl}`
+        )
+        .join("\\n\\n") +
+      "\\n\\nUsa estos documentos solo si son pertinentes. No infieras artículos no incluidos en la ficha. Verifica reformas, derogaciones y vigencia en fuentes oficiales; si no puedes comprobarlo, dilo expresamente."
+    );
+  } catch {
+    // Embeddings are an enhancement, not a hard dependency for the legal chat.
+    return "";
+  }
+}
+
 function buildRoleInstruction(role: string): string {
   const base =
     "Eres Lex IA Paraguay, un asistente LegalTech senior especializado exclusivamente en el ordenamiento jurídico de la República del Paraguay. " +
@@ -298,10 +342,19 @@ app.post("/api/chat", requireAuth, standardAiLimiter, async (req, res) => {
   };
 
   try {
+    const recentUserContext = messages
+      .filter((message) => message.role === "user")
+      .slice(-3)
+      .map((message) => message.content)
+      .join("\\n");
+    const legalContext = await getRelevantLegalContext(recentUserContext);
+
     const requestPayload: Record<string, unknown> = {
       model: chosenModel,
       input: inputSteps,
-      system_instruction: systemInstruction,
+      system_instruction: legalContext
+        ? `${systemInstruction}\\n\\n${legalContext}`
+        : systemInstruction,
       stream: true,
       store: false,
     };
