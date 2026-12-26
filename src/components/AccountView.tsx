@@ -15,16 +15,21 @@ import type {
   MigrationReport,
   Organization,
   OrgMember,
+  OrgRole,
   PendingSyncOp,
   UsageSummary,
 } from "../types.ts";
 import {
+  addOrganizationMember,
   createLawFirmOrganization,
   deleteAllUserDataAndAccount,
   exportAllUserCloudData,
   loadAuditLogs,
   loadOrgMembers,
   loadUsageSummary,
+  logAuditEvent,
+  removeOrganizationMember,
+  updateOrganizationMemberRole,
   updateUserDisplayName,
 } from "../utils/firestoreSync.ts";
 import { exportJsonData } from "../utils/export.ts";
@@ -68,6 +73,14 @@ export function AccountView({
   const [newOrgName, setNewOrgName] = useState("");
   const [orgBusy, setOrgBusy] = useState(false);
   const [members, setMembers] = useState<OrgMember[]>([]);
+  const [memberUidInput, setMemberUidInput] = useState("");
+  const [memberEmailInput, setMemberEmailInput] = useState("");
+  const [memberNameInput, setMemberNameInput] = useState("");
+  const [memberRoleInput, setMemberRoleInput] = useState<Exclude<OrgRole, "owner">>("abogado");
+  const [memberBusy, setMemberBusy] = useState(false);
+  const [memberActionUid, setMemberActionUid] = useState("");
+  const [memberDeleteTarget, setMemberDeleteTarget] = useState<OrgMember | null>(null);
+  const [memberDeleteBusy, setMemberDeleteBusy] = useState(false);
   const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>([]);
   const [usage, setUsage] = useState<UsageSummary | null>(null);
   const [migrationReport, setMigrationReport] = useState<MigrationReport | null>(null);
@@ -79,6 +92,10 @@ export function AccountView({
   const [clearLocalOpen, setClearLocalOpen] = useState(false);
 
   const localSummary = getLocalMigrationSummary();
+  const activeOrganization = organizations.find((org) => org.id === activeOrgId);
+  const currentMember = members.find((member) => member.uid === user?.uid);
+  const canManageMembers =
+    currentMember?.role === "owner" || currentMember?.role === "admin";
 
   useEffect(() => {
     setDisplayName(user?.displayName || "");
@@ -142,6 +159,66 @@ export function AccountView({
       setError("No se pudo crear la organización.");
     } finally {
       setOrgBusy(false);
+    }
+  };
+
+  const handleAddMember = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!user || !canManageMembers || memberBusy) return;
+    setMemberBusy(true);
+    setError("");
+    try {
+      await addOrganizationMember(activeOrgId, {
+        uid: memberUidInput.trim(),
+        email: memberEmailInput.trim(),
+        displayName: memberNameInput.trim(),
+        role: memberRoleInput,
+      });
+      await loadOrgMembers(activeOrgId).then(setMembers);
+      void logAuditEvent(activeOrgId, user, "MEMBER_ADD", "member", memberUidInput.trim(), `Rol: ${memberRoleInput}`);
+      setMemberUidInput("");
+      setMemberEmailInput("");
+      setMemberNameInput("");
+      setProfileMsg("Miembro agregado. Debe iniciar sesión con la cuenta Google correspondiente.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "No se pudo agregar el miembro.");
+    } finally {
+      setMemberBusy(false);
+    }
+  };
+
+  const handleChangeMemberRole = async (
+    member: OrgMember,
+    role: Exclude<OrgRole, "owner">
+  ) => {
+    if (!user || !canManageMembers || member.role === "owner" || memberActionUid) return;
+    setMemberActionUid(member.uid);
+    setError("");
+    try {
+      await updateOrganizationMemberRole(activeOrgId, activeOrganization?.ownerId || "", member.uid, role);
+      await loadOrgMembers(activeOrgId).then(setMembers);
+      void logAuditEvent(activeOrgId, user, "MEMBER_ROLE_UPDATE", "member", member.uid, `Nuevo rol: ${role}`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "No se pudo cambiar el rol del miembro.");
+    } finally {
+      setMemberActionUid("");
+    }
+  };
+
+  const handleRemoveMember = async () => {
+    if (!user || !canManageMembers || !memberDeleteTarget || memberDeleteBusy) return;
+    setMemberDeleteBusy(true);
+    setError("");
+    try {
+      await removeOrganizationMember(activeOrgId, activeOrganization?.ownerId || "", memberDeleteTarget.uid);
+      await loadOrgMembers(activeOrgId).then(setMembers);
+      void logAuditEvent(activeOrgId, user, "MEMBER_REMOVE", "member", memberDeleteTarget.uid);
+      setProfileMsg("Acceso del miembro revocado.");
+      setMemberDeleteTarget(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "No se pudo revocar el acceso.");
+    } finally {
+      setMemberDeleteBusy(false);
     }
   };
 
