@@ -1,10 +1,10 @@
+import "dotenv/config";
 import express, { type Request, type Response, type NextFunction } from "express";
 import http from "node:http";
 import path from "node:path";
 import fs from "node:fs";
 import multer from "multer";
 import mammoth from "mammoth";
-import dotenv from "dotenv";
 import { WebSocketServer, WebSocket } from "ws";
 import { Modality, type LiveServerMessage } from "@google/genai";
 import { z } from "zod";
@@ -45,7 +45,6 @@ import {
   checkSlidingLimit,
 } from "./server/security.ts";
 
-dotenv.config();
 
 const PORT = Number(process.env.PORT || 3000);
 const isProduction = process.env.NODE_ENV === "production";
