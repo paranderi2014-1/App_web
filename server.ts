@@ -166,13 +166,13 @@ async function getRelevantLegalContext(query: string): Promise<string> {
 
     if (ranked.length === 0) return "";
     return (
-      "BASE NORMATIVA PARAGUAYA RECUPERADA (referencia curada; no garantiza por sí sola vigencia ni integridad del texto):\\n" +
+      "BASE NORMATIVA PARAGUAYA RECUPERADA (referencia curada; no garantiza por sí sola vigencia ni integridad del texto):\n" +
       ranked
         .map(({ item, score }) =>
           `[score ${score.toFixed(3)}] ${item.citation} — ${item.title} [${item.status.toUpperCase()}]. Órgano: ${item.organ}. ${item.summary} Fuente oficial: ${item.sourceUrl}`
         )
-        .join("\\n\\n") +
-      "\\n\\nUsa estos documentos solo si son pertinentes. No infieras artículos no incluidos en la ficha. Verifica reformas, derogaciones y vigencia en fuentes oficiales; si no puedes comprobarlo, dilo expresamente."
+        .join("\n\n") +
+      "\n\nUsa estos documentos solo si son pertinentes. No infieras artículos no incluidos en la ficha. Verifica reformas, derogaciones y vigencia en fuentes oficiales; si no puedes comprobarlo, dilo expresamente."
     );
   } catch {
     // Embeddings are an enhancement, not a hard dependency for the legal chat.
@@ -346,14 +346,14 @@ app.post("/api/chat", requireAuth, standardAiLimiter, async (req, res) => {
       .filter((message) => message.role === "user")
       .slice(-3)
       .map((message) => message.content)
-      .join("\\n");
+      .join("\n");
     const legalContext = await getRelevantLegalContext(recentUserContext);
 
     const requestPayload: Record<string, unknown> = {
       model: chosenModel,
       input: inputSteps,
       system_instruction: legalContext
-        ? `${systemInstruction}\\n\\n${legalContext}`
+        ? `${systemInstruction}\n\n${legalContext}`
         : systemInstruction,
       stream: true,
       store: false,
