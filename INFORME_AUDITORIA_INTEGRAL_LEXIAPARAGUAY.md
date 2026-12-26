@@ -17,7 +17,7 @@
 - Se amplió el corpus estático de 23 a 26 fichas y se reemplazaron tres enlaces raíz por fichas directas de BACN.
 - Se implementó gestión de miembros de estudios por UID: alta transaccional, cambio de rol y revocación; las invitaciones por correo y la colaboración de expedientes siguen pendientes.
 - Historial completo y trazable: commits sucesivos registrados en `main`; no se creó ninguna rama.
-- **No verificado todavía**: build/tests del commit actual, autenticación Google end-to-end, llamadas Gemini autenticadas, ejecución de producción y comportamiento multiusuario. GitHub no reportó workflow runs ni status checks; no afirmar CI PASS.
+- **CI PASS** en el commit `2e997201e244a89046904210d8446948d3005a07` (run #41, 26-12-2026): `npm ci`, `tsc --noEmit`, 16/16 pruebas unitarias, `vite build` y 15/15 pruebas de reglas en emuladores (12 Firestore + 3 Storage). [Ejecución verificable](https://github.com/paranderi2014-1/App_web/actions/runs/51917054958). Esto no sustituye el login Google real, las llamadas Gemini autenticadas ni el smoke test de producción.
 - **No autorizado/ejecutado**: activación de Storage, facturación, modelos pagos, publicación o cambios de datos de usuarios.
 
 ---
@@ -257,7 +257,7 @@ Existen **10 índices compuestos** (`queryScope: COLLECTION`), todos por `ownerI
 9. `voiceSessions`: `ownerId ASC`, `updatedAt DESC`
 10. `calculations`: `ownerId ASC`, `createdAt DESC`
 
-> **Estado de despliegue en Firebase real**: **NO DESPLEGADOS**. `firebase login:list` reporta `⚠ No authorized accounts, run "firebase login"`. En un intento previo se registró `HTTP 403` sobre `serviceusage.googleapis.com`.
+> **Estado de despliegue en Firebase real**: **DESPLEGADOS**. El usuario confirmó `Deploy complete!` el 26-12-2026 para `firestore.rules` e `firestore.indexes.json` en `lexia-paraguay-saas`. No repetir el despliegue sin revisar cambios. Storage no se habilitó ni desplegó.
 
 ### 3.5 Servicios existentes y ausentes
 - **Cloud Functions**: **no existen** (toda la lógica servidor vive en `server.ts`).
@@ -279,8 +279,8 @@ Existen **10 índices compuestos** (`queryScope: COLLECTION`), todos por `ownerI
 | `FIRESTORE_EMULATOR_HOST` | Redirige `verifyLiveOrgMembership` al emulador | Opcional / no definida |
 
 ### 3.7 Incompatibilidades o detalles técnicos detectados
-1. **Orden de `dotenv.config()`**: en `server.ts`, `import { ai, liveAi } from "./server/gemini.ts"` (línea 11) se ejecuta **antes** que `dotenv.config()` (línea 48). En Cloud Run/AI Studio funciona porque `GEMINI_API_KEY` ya viene inyectada en el SO, pero en ejecución local con archivo `.env`, `server/gemini.ts` leería `undefined` salvo usar `import "dotenv/config"` al inicio o exportar la variable antes de arrancar.
-2. **Script `"start": "node server.ts"`**: `package.json:8` invoca Node directamente sobre un archivo `.ts` con imports `.ts`. En Node `v22.24.0` puede requerir validación de ejecución real (`type stripping` / sintaxis compatible o usar `tsx` / bundle `esbuild`). **No verificado en esta auditoría de solo lectura.**
+1. **COMPLETADO — carga de entorno**: `server.ts` inicia con `import "dotenv/config"` antes de cargar módulos que inicializan Gemini (commit `59fd739`). La carga local de `.env` ya no depende del orden tardío de `dotenv.config()`.
+2. **Script de inicio**: `start` usa `node --experimental-strip-types server.ts` (Node 22). El typecheck y build pasan en CI, pero todavía falta ejecutar el servidor en modo producción con secretos válidos y confirmar el arranque HTTP/WebSocket.
 3. **Almacenamiento de organizaciones**: el modelo de datos actual guarda **todos los registros legales bajo `/users/{userId}/...`** con un campo `orgId`, **no** bajo `/organizations/{orgId}/...`. En consecuencia, aunque existen organizaciones, miembros y RBAC (`owner`, `admin`, `abogado`, `asistente`, `lectura`), **dos abogados del mismo estudio aún no pueden leer ni compartir expedientes entre sí** desde las reglas actuales de Firestore (las reglas de `/users/{userId}/...` bloquean todo acceso que no sea del propietario).
 
 ---
@@ -294,11 +294,11 @@ Existen **10 índices compuestos** (`queryScope: COLLECTION`), todos por `ownerI
 | **Expedientes** (`documents`) | Subida PDF/DOCX/XLSX/PPTX/TXT/CSV (20 MB), validación magic-bytes + anti zip-bomb, análisis JSON estructurado, Q&A de seguimiento, renombrar/eliminar, exportación. | **Implementada** *(subida binaria a Storage pendiente de inicializar bucket; fallback no bloqueante activo)* |
 | **Redactor legal** (`drafts`) | 8 plantillas (alquiler, laboral, demanda civil, amparo, intimación, poder, dictamen, estatuto EAS Ley 6480/2020), modo rápido, editor/vista previa Markdown, guardar, buscar, eliminar, exportar. | **Implementada** *(requiere prueba autenticada E2E)* |
 | **Investigación** (`research`) | Pestaña **Web fundamentada** (4 enfoques + fuentes citadas + historial) **Implementada**. Pestaña **Deep Research** (polling, `deepThoughts`, `deepQueries`, `deepSources`, planificación colaborativa) **Parcialmente habilitada / gateada** por `ENABLE_PAID_MODELS`. | **Implementada (web) / Gateada (deep)** |
-| **Búsqueda semántica y Biblioteca** (`search`) | Búsqueda vectorial texto/imagen/audio/video (`gemini-embedding-2`), **Biblioteca jurídica oficial** (23 normas con filtros por estado/texto, accesible sin login), CRUD de notas propias con `status`/órgano. | **Implementada** *(requiere prueba autenticada para embeddings)* |
+| **Búsqueda semántica y Biblioteca** (`search`) | Búsqueda vectorial texto/imagen/audio/video (`gemini-embedding-2`), **Biblioteca jurídica oficial** (26 normas con filtros por estado/texto, accesible sin login), CRUD de notas propias con `status`/órgano. | **Implementada** *(requiere prueba autenticada para embeddings)* |
 | **Voz y traducción** (`voice`) | Conversación en vivo (`/ws/live`) y traducción simultánea (`/ws/translate` incl. español, guaraní, portugués, inglés, alemán, francés), voces predefinidas, transcripción en vivo, guardado y exportación. | **Implementada** *(no verificable end-to-end sin micrófono + token Firebase + acceso Live API)* |
 | **Estudio visual** (`visuals`) | Generación de láminas/diagramas (1K/2K/4K, ratios) y galería con borrado. | **Gateada** (`403 PAID_MODEL_DISABLED` sin facturación + Storage no inicializado) |
 | **Calculadoras** (`calculators`) | Liquidación laboral (salario mínimo 2025/2026, IPS, preaviso, indemnización, estabilidad 10 años, vacaciones, aguinaldo), plazos procesales (feriados Ley 7544/2025, Semana Santa, decretos, feria enero, Art. 150 CPC), feriados extra en `localStorage`, explicación IA (`/api/quick`), guardado y exportación. | **Implementada** |
-| **Cuenta y estudio** (`account`) | Perfil (`displayName`), estado de conexión/Firestore, crear y cambiar organización, ver miembros/auditLogs/uso mensual, migración resumible local → nube, reintento cola offline, exportar JSON total, eliminar cuenta/datos. | **Parcialmente implementada** *(sin UI para invitar, cambiar rol o revocar miembros, aunque `firestore.rules` ya valida esas operaciones)* |
+| **Cuenta y estudio** (`account`) | Perfil (`displayName`), estado de conexión/Firestore, crear y cambiar organización, gestión de miembros por UID (alta, cambio de rol y revocación), auditLogs/uso mensual, migración resumible local → nube, reintento cola offline, exportar JSON total, eliminar cuenta/datos. | **Implementada parcialmente** *(invitaciones por correo con aceptación verificable y colaboración de expedientes siguen pendientes)* |
 | **Modo claro / oscuro** | Botón Sol/Luna en encabezado, `@custom-variant dark` + overrides `.dark`, persistido en `localStorage` (`lex_ia_py_theme`). | **Implementada** |
 | **Compartir expedientes entre miembros de un estudio** | Lectura/escritura colaborativa multiusuario de chats, documentos, borradores dentro de una misma `orgId`. | **No implementada** *(datos viven bajo `/users/{uid}/...`)* |
 | **Gestión de facturación / planes** | UI de suscripción (`gratuito`, `profesional`, `estudio`). | **No implementada** *(campo `plan` fijo en `'gratuito'` por `firestore.rules:481` y sin pasarela de pagos)* |
@@ -323,7 +323,7 @@ Existen **10 índices compuestos** (`queryScope: COLLECTION`), todos por `ownerI
 
 ### 5.2 Prompts, RAG, memoria y límites
 - **Prompts y especialidades (`server.ts:141-175`)**: `buildRoleInstruction(role)` define 7 perfiles (`general`, `constitucional`, `civil`, `laboral`, `penal`, `tributario`, `administrativo`). Impone: priorizar `bacn.gov.py`, `pj.gov.py`, `csj.gov.py`, `gacetaoficial.gov.py`, `silpy.congreso.gov.py`, `dnit.gov.py`, `dncp.gov.py`; citar norma/año/artículo/resolución/órgano/URL; etiquetar `[VIGENTE]`, `[MODIFICADA]`, `[DEROGADA]`, `[JURISPRUDENCIA]`, `[PROYECTO]`; prohibición expresa de inventar normas o enlaces.
-- **Sistema RAG / Embeddings**: **RAG ligero en memoria**, no base vectorial persistente. `server.ts` mantiene `corpusEmbeddingCache` en RAM para las 26 fichas de `PARAGUAY_LEGAL_CORPUS`; el chat jurídico recupera hasta cinco fichas por similitud semántica y las incorpora al contexto del modelo. La búsqueda semántica calcula embeddings al vuelo para notas propias (`customDocs`, máx. 30) y consultas texto/media, ordena por coseno y devuelve top 12. **No indexa automáticamente los PDFs/DOCX subidos en Expedientes.** **No indexa automáticamente los PDFs/DOCX subidos en Expedientes.**
+- **Sistema RAG / Embeddings**: **RAG ligero en memoria**, no base vectorial persistente. `server.ts` mantiene `corpusEmbeddingCache` en RAM para las 26 fichas de `PARAGUAY_LEGAL_CORPUS`; el chat jurídico recupera hasta cinco fichas por similitud semántica y las incorpora al contexto del modelo. La búsqueda semántica calcula embeddings al vuelo para notas propias (`customDocs`, máx. 30) y consultas texto/media, ordena por coseno y devuelve top 12. **No indexa automáticamente los PDFs/DOCX subidos en Expedientes.**
 - **Memoria y conversaciones**: todas las llamadas `ai.interactions.create` usan **`store: false`** (sin estado en servidores Gemini). El contexto multi-turno envía los últimos **16 mensajes** desde el cliente (`/api/chat`, `server.ts:284`). La persistencia real vive en Firestore (`/users/{uid}/chats/{chatId}/messages/{messageId}`) o `localStorage` en modo invitado.
 - **Conexión web y legislación**: herramienta nativa `tools: [{ type: "google_search" }]` en `/api/chat` (opcional) y `/api/research/web` (siempre activa). **No existe scraper, RSS ni conector directo API** a BACN/CSJ/SILPY.
 - **Manejo de errores y límites**: `formatGeminiError()` traduce `401`, `403`, `429`, `404` y errores genéricos a mensajes en español sin filtrar trazas internas ni secretos. Rate limiters en memoria (no compartidos entre réplicas Cloud Run): estándar `40/min user · 80/min IP`, pesado `12/min user · 24/min IP`, investigación `8/5min user · 16/5min IP`, WebSocket `20 upgrades/min IP · 5 WS/IP · 2 WS/user · 60 msg/s · 6.000 tramas / 15 min`.
@@ -380,15 +380,11 @@ Existen **10 índices compuestos** (`queryScope: COLLECTION`), todos por `ownerI
 
 | Verificación | Resultado comprobado | Alcance / Vigencia |
 | :--- | :--- | :--- |
-| **`vite build` (`compile_applet`)** | **PASS** (último turno previo sin cambios posteriores) | Compila frontend + copia `src/assets` a `dist/src/assets` |
-| **`tsc --noEmit` (`lint_applet`)** | **PASS** (sin errores TypeScript) | Todo el proyecto excepto `dist` |
-| **`bun audit`** | **0 vulnerabilidades** (`611` paquetes) | Última verificación antes de esta auditoría |
-| **`npx eslint firestore.rules`** | **PASS** (`0` errores) | Plugin `@firebase/eslint-plugin-security-rules` |
-| **`node --import tsx --test tests/unit.test.ts`** | **16/16 PASS** (`0` fallos) | Magic bytes PDF/OOXML/TXT/media, rate limiter, ownership Deep Research, Zod, cálculos laborales/feriados/feria judicial, deduplicación migración, extractor XLSX JSZip, `verifyLiveOrgMembership`, target `lexia-paraguay-saas`, zip-bomb, `isAllowedOrigin`, integridad corpus legal (26 normas) |
-| **Emulador Firebase (`firestore.rules.test.ts` + `storage.rules.test.ts`)** | **15/15 PASS en sesión previa** (12 Firestore + 3 Storage) | **No re-ejecutable ahora**: `/tmp/jre21` ya no existe en este contenedor (`No such file or directory`). |
-| **Pruebas HTTP en vivo (`127.0.0.1:3000`)** | `/api/health` → `200`, `/api/capabilities` → `200`, `/api/corpus` → `26` normas, `POST /api/chat` sin token → `401` | Verificado en el turno inmediatamente anterior |
-| **Pruebas E2E de navegador / Google Sign-In real / Gemini autenticado** | **NO ejecutadas / No verificables** | Requieren sesión Google interactiva, secretos válidos y entorno de ejecución conectado; las reglas ya están desplegadas. |
-| **Cobertura de ESLint en `src/` y `server/`** | **No configurada** | `eslint.config.mjs` solo activa el plugin de reglas de seguridad de Firebase. |
+| **CI GitHub Actions (commit `2e99720`, run #41)** | **PASS** | `npm ci`; `tsc --noEmit`; 16/16 unit tests; `vite build`; 15/15 reglas en emuladores (12 Firestore + 3 Storage). [Run #41](https://github.com/paranderi2014-1/App_web/actions/runs/51917054958). |
+| **Build de producción** | **PASS** | Vite 8.4.6 generó `dist/`; advertencias no bloqueantes por `__dirname` en `vite.config.ts` y bundle JS >500 kB. |
+| **Pruebas E2E / Google Sign-In real / Gemini autenticado** | **NO ejecutadas / No verificables** | Requieren sesión Google interactiva, secretos válidos y entorno de ejecución conectado. |
+| **Arranque de servidor en producción** | **PENDIENTE** | `start` usa `node --experimental-strip-types server.ts`; aún falta smoke test con `NODE_ENV=production` y secretos válidos. |
+| **Compatibilidad de entorno** | **ADVERTENCIA** | CI usa Node 22.24.0, mientras algunas dependencias Firebase declaran `>=24.12.0`; npm emite `EBADENGINE` no fatal. Verificar runtime antes de publicar. |
 
 ---
 
@@ -400,7 +396,7 @@ Existen **10 índices compuestos** (`queryScope: COLLECTION`), todos por `ownerI
 - **Dominio de producción personalizado**: **no configurado / no verificable**.
 - **Configuraciones pendientes**:
   1. **COMPLETADO**: desplegar `firestore.rules` y `firestore.indexes.json` en `lexia-paraguay-saas`; el usuario confirmó `Deploy complete!` el 26-12-2026.
-  2. Verificar manualmente en Firebase Console: Google Sign-In habilitado, `(default)` en modo producción y dominios autorizados (`ais-dev`, `ais-pre` y dominio final).
+  2. **PENDIENTE**: verificar en Firebase Console Google Sign-In habilitado, `(default)` en modo producción y dominios autorizados (`ais-dev`, `ais-pre` y dominio final). La resolución del error OAuth `invalid_client` se reserva para el cierre.
   3. **PARCIAL**: script `start` usa `node --experimental-strip-types server.ts` (Node 22); falta ejecutar el arranque real en producción con secretos válidos.
   4. **NO HABILITADO A PROPÓSITO**: Storage y sus reglas requieren decisión expresa y verificación de costos; no se desplegaron.
   5. **DESACTIVADO**: modelos pagos y facturación no se habilitaron.
@@ -444,7 +440,7 @@ Existen **10 índices compuestos** (`queryScope: COLLECTION`), todos por `ownerI
 | Archivo | Rol | Relación con el resto del proyecto |
 | :--- | :--- | :--- |
 | `metadata.json` | Identidad y capacidades AI Studio | Debe mantenerse sincronizado con `index.html` (`<title>`, `<meta>`). |
-| `package.json` / `bun.lock` | Dependencias y scripts | Base para `vite build`, `tsc --noEmit`, `tsx server.ts` y pruebas. |
+| `package.json` / `bun.lock` | Dependencias y scripts | Base para `vite build`, `tsc --noEmit`, `node --experimental-strip-types server.ts` y pruebas. |
 | `tsconfig.json` | Reglas TypeScript | Usado por `npm run lint` (`tsc --noEmit`); define alias `@/*`. |
 | `vite.config.ts` | Build frontend y copia de `src/assets` | Montado como middleware en `server.ts` (dev) y productor de `dist/` (prod). |
 | `firebase-applet-config.json` | Identificadores públicos del proyecto Firebase | Leído por `src/firebase.ts` (cliente) y `server/auth.ts` (servidor). |
@@ -471,8 +467,8 @@ Existen **10 índices compuestos** (`queryScope: COLLECTION`), todos por `ownerI
 3. **Prueba integral real (Smoke Test E2E)**: iniciar sesión con Google en la URL desplegada, validar bootstrap `personal_{uid}`, ejecutar al menos una operación real en Chat Ley Py, Expedientes (PDF/DOCX), Redactor, Investigación web, Búsqueda semántica, Calculadoras y Cuenta (exportación JSON + modo oscuro + recarga).
 4. **Habilitación opcional de Storage y modelos pagos**: solo cuando decidas activar facturación, inicializar Storage + desplegar `storage.rules` y configurar `ENABLE_PAID_MODELS="true"`.
 5. **Evolución SaaS multiusuario** *(fase siguiente)*: completar invitaciones por correo con aceptación verificable y definir si los expedientes del estudio pasarán a rutas compartidas bajo `/organizations/{orgId}/...`.
-6. **PARCIAL**: `security_spec.md` y `README.md` actualizados; sincronización en `main` y workflow CI agregado. GitHub no devolvió ejecuciones ni checks para los commits consultados; falta verificar que Actions esté habilitado, ESLint de TypeScript/React, E2E y ampliar jurisprudencia real con fuentes oficiales.
+6. **PARCIAL**: `security_spec.md` y README actualizados; CI ejecutado y PASS en `main` (run #41). Siguen pendientes lint completo de TypeScript/React, pruebas E2E de navegador y ampliación de jurisprudencia real con fuentes oficiales.
 7. **Publicación controlada**: publicar una vez completados los pasos 1–3, verificando dominio autorizado en Firebase Auth y cuotas de Gemini/Firestore.
 
 ---
-*Informe original generado en modo de solo lectura el 25-12-2026. Esta versión fue actualizada el 26-12-2026 para reflejar el estado del repositorio y las correcciones posteriores; no sustituye la verificación de build, pruebas y despliegue final.**
+*Informe actualizado el 26-12-2026. CI run #41 confirma typecheck, pruebas unitarias, build y reglas en emuladores; quedan pendientes el smoke test de producción, autenticación Google/OAuth, Gemini autenticado y E2E.*
