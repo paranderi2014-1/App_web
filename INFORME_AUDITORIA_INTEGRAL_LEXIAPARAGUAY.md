@@ -14,6 +14,10 @@
 - Se corrigió la exportación de datos: ahora pagina colecciones completas e incluye mensajes de chats y preguntas/respuestas de expedientes.
 - Se corrigió la supresión de cuenta: exige reautenticación Google antes de borrar y pagina chats, expedientes y visualizaciones para no dejar registros posteriores al primer lote.
 - Se conectó RAG semántico al chat jurídico: recupera hasta cinco fichas del corpus oficial curado y las incorpora al contexto de sistema; si falla embeddings, el chat continúa sin ese contexto.
+- Se reforzó la investigación web jurídica (`/api/research/web`): fecha de corte dinámica, jerarquía BACN/CSJ/Gaceta/SILpy/órgano competente, distinción entre sanción, promulgación, publicación y entrada en vigor, control de proyectos, jurisprudencia, modificaciones y abstención ante falta de evidencia.
+- Se agregó filtro de enlaces citados para que el panel de investigación exponga únicamente HTTPS de dominios institucionales paraguayos admitidos; se informa cuando no hay fuentes oficiales recuperadas o se excluyen enlaces no oficiales. Esto no prueba por sí solo que cada cita dentro del texto sea correcta ni que el contenido esté consolidado.
+- Se reforzó la instrucción del Chat Ley Py para usar búsqueda web (activada por defecto en la interfaz), priorizar fuentes primarias y no tratar el RAG local de 26 fichas como corpus exhaustivo ni como prueba de vigencia.
+- La biblioteca de jurisprudencia oficial de CSJ y la base legislativa de CSJ existen y son públicas; su cobertura funcional dentro de LexIA todavía depende de la extracción web y no de una integración API institucional dedicada.
 - Se amplió el corpus estático de 23 a 26 fichas y se reemplazaron tres enlaces raíz por fichas directas de BACN.
 - Se implementó gestión de miembros de estudios por UID: alta transaccional, cambio de rol y revocación; las invitaciones por correo y la colaboración de expedientes siguen pendientes.
 - Historial completo y trazable: commits sucesivos registrados en `main`; no se creó ninguna rama.
