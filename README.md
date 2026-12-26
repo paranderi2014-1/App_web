@@ -1,20 +1,75 @@
-<div align="center">
-<img width="1200" height="475" alt="GHBanner" src="https://ai.google.dev/static/site-assets/images/share-ais-513315318.png" />
-</div>
+# Lex IA Paraguay
 
-# Run and deploy your AI Studio app
+Plataforma LegalTech para el trabajo jurídico paraguayo: chat, análisis de expedientes, redacción, investigación, biblioteca semántica, calculadoras y voz.
 
-This contains everything you need to run your app locally.
+## Requisitos
 
-View your app in AI Studio: https://ai.studio/apps/35291e2d-5824-4462-879a-a65c54a6d115
+- Node.js 22 o superior.
+- Una clave `GEMINI_API_KEY` configurada como variable de entorno del servidor o en el gestor de secretos del entorno de ejecución.
+- Proyecto Firebase configurado en `firebase-applet-config.json` para Authentication y Cloud Firestore.
 
-## Run Locally
+## Desarrollo
 
-**Prerequisites:**  Node.js
+```bash
+npm ci
+npm run dev
+```
 
+El servidor Express + Vite escucha en el puerto indicado por `PORT` (por defecto, 3000).
 
-1. Install dependencies:
-   `npm install`
-2. Set the `GEMINI_API_KEY` in [.env.local](.env.local) to your Gemini API key
-3. Run the app:
-   `npm run dev`
+## Producción
+
+```bash
+npm ci
+npm run build
+NODE_ENV=production npm run start
+```
+
+El comando de inicio usa `tsx` para ejecutar `server.ts`; no depende del soporte experimental de TypeScript nativo de Node.
+
+## Variables del servidor
+
+| Variable | Uso |
+| --- | --- |
+| `GEMINI_API_KEY` | Clave privada para llamadas Gemini; nunca debe exponerse al frontend. |
+| `APP_URL` | URL pública del servicio, usada en validaciones de origen. |
+| `PORT` | Puerto HTTP (predeterminado: 3000). |
+| `NODE_ENV` | Establecer en `production` para servir `dist/`. |
+| `ENABLE_PAID_MODELS` | Predeterminado/desactivado: `false`. No habilitar sin autorización de facturación. |
+
+Copiar `.env.example` como referencia, pero guardar secretos reales fuera del repositorio. No subir archivos `.env`, credenciales de servicio ni tokens.
+
+## Firebase
+
+- Proyecto de aplicación: `lexia-paraguay-saas`.
+- Firestore Rules e índices: desplegados en el proyecto indicado (confirmación operativa del 26-12-2026).
+- Storage: no se considera habilitado ni desplegado. Las funciones de almacenamiento persistente quedan sujetas a su habilitación y pruebas separadas.
+- Las reglas de Storage no deben desplegarse ni inicializarse automáticamente desde CI.
+
+Para una modificación futura de reglas o índices, revisar primero el diff y desplegar explícitamente al proyecto correcto:
+
+```bash
+firebase deploy --only firestore:rules,firestore:indexes --project lexia-paraguay-saas
+```
+
+## Comprobaciones
+
+```bash
+npm run lint
+npm test
+npm run build
+```
+
+Las pruebas de reglas usan Firebase Emulator Suite y Java:
+
+```bash
+npm run test:rules
+```
+
+## Seguridad y límites operativos
+
+- Los endpoints de IA requieren Firebase ID Token y correo verificado.
+- El acceso a organizaciones se valida contra la membresía vigente en Firestore.
+- No habilitar modelos pagos, facturación, Storage ni servicios externos con costo sin autorización expresa.
+- Los documentos personales permanecen aislados por UID; la colaboración de expedientes entre miembros requiere un diseño explícito de permisos compartidos.
+- No introducir secretos, datos de clientes ni expedientes reales en pruebas automatizadas.
