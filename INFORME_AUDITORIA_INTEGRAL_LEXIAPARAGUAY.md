@@ -360,12 +360,12 @@ Existen **10 índices compuestos** (`queryScope: COLLECTION`), todos por `ownerI
 | :--- | :--- |
 | **Autenticación** | `requireAuth` verifica Firebase ID Token con `firebase-admin` + `email_verified === true` en todas las rutas IA. WebSocket autentica por primer frame JSON (`auth`), nunca por query string. |
 | **Autorización / RBAC** | `verifyLiveOrgMembership()` consulta Firestore REST en tiempo real con el token del usuario y falla cerrado (`503`/`403`), bloqueando revocados sin depender de claims obsoletos. Roles válidos: `owner`, `admin`, `abogado`, `asistente`, `lectura`. |
-| **Aislamiento de usuarios** | Estricto en `firestore.rules` y `storage.rules` bajo `/users/{uid}/...`. Caché IndexedDB se purga en cambio de cuenta (`clearCacheIfAccountSwitched`). |
+| **Aislamiento de usuarios** | Estricto en `firestore.rules` y `storage.rules` bajo `/users/{uid}/...`. Caché IndexedDB se purga al detectar cambio de UID (`clearCacheIfAccountSwitched`); el último UID se conserva al cerrar sesión como marcador para que la siguiente cuenta distinta active esa limpieza. |
 | **Aislamiento de organizaciones** | Estricto para `/organizations/{orgId}` y subcolecciones (`members`, `auditLogs`, `usage`). Invariantes `getAfter` evitan desincronización de `memberUids` y bloquean degradar al `owner` o hacer *squatting* de `personal_{uid}`. |
 | **Validación de entradas y archivos** | Zod en todos los endpoints JSON. Archivos limitados a 20 MB en memoria (`multer`), extensión + MIME + magic bytes, anti zip-bomb (`assertSafeZipArchive`), extractor XML seguro sin `eval` ni librerías vulnerables (`xlsx` fue reemplazada por `jszip`). |
 | **Protección XSS / Secretos** | Cero `dangerouslySetInnerHTML`, `innerHTML`, `outerHTML`, `eval(`, `document.write` o `AIza` en `src/`/`server/`. `export.ts` construye `#lex-print-root` con `textContent`. `GEMINI_API_KEY` solo en servidor. |
 | **Headers y CORS** | `X-Content-Type-Options: nosniff`, `Referrer-Policy`, `Permissions-Policy: microphone=(self)`, `x-powered-by` deshabilitado, validación estricta de `Origin` (sin wildcard CORS). No envía `X-Frame-Options` por compatibilidad con el iframe de AI Studio. |
-| **Riesgos identificados** | (1) **Rate limiters y `researchOwners` en memoria**: se reinician al redesplegar y no se comparten entre múltiples instancias Cloud Run. Las reglas e índices Firestore ya fueron desplegados el 26-12-2026; el despliegue no equivale a prueba E2E. (3) **Sin CSP (`Content-Security-Policy`)** explícita. (4) **Sin `checkRevoked: true`** en `verifyIdToken` (decisión deliberada para no exigir IAM de service account en proyectos sin permisos admin). (5) **No se comparten documentos entre miembros de la misma org** (todos viven bajo `/users/{uid}/`). (6) **`storage.rules` usa `contentType` enviado por cliente** (mitigado parcialmente en backend por magic bytes). (7) **`localStorage` almacena borradores/chats en modo invitado** sin cifrado adicional en dispositivos compartidos. |
+| **Riesgos identificados** | (1) **Rate limiters y `researchOwners` en memoria**: se reinician al redesplegar y no se comparten entre múltiples instancias Cloud Run. (2) **Sin CSP (`Content-Security-Policy`)** explícita. (3) **Sin `checkRevoked: true`** en `verifyIdToken` (decisión deliberada para no exigir IAM de service account en proyectos sin permisos admin). (4) **No se comparten documentos entre miembros de la misma org** (todos viven bajo `/users/{uid}/`). (5) **`storage.rules` usa `contentType` enviado por cliente** (mitigado parcialmente en backend por magic bytes; Storage no está habilitado). (6) **`localStorage` almacena borradores/chats en modo invitado** sin cifrado adicional en dispositivos compartidos. (7) La exportación se amplió para paginar colecciones y adjuntar mensajes/Q&A; aún requiere prueba real con grandes volúmenes. |
 
 ---
 
@@ -380,8 +380,8 @@ Existen **10 índices compuestos** (`queryScope: COLLECTION`), todos por `ownerI
 | **`node --import tsx --test tests/unit.test.ts`** | **16/16 PASS** (`0` fallos) | Magic bytes PDF/OOXML/TXT/media, rate limiter, ownership Deep Research, Zod, cálculos laborales/feriados/feria judicial, deduplicación migración, extractor XLSX JSZip, `verifyLiveOrgMembership`, target `lexia-paraguay-saas`, zip-bomb, `isAllowedOrigin`, integridad corpus legal (23 normas) |
 | **Emulador Firebase (`firestore.rules.test.ts` + `storage.rules.test.ts`)** | **15/15 PASS en sesión previa** (12 Firestore + 3 Storage) | **No re-ejecutable ahora**: `/tmp/jre21` ya no existe en este contenedor (`No such file or directory`). |
 | **Pruebas HTTP en vivo (`127.0.0.1:3000`)** | `/api/health` → `200`, `/api/capabilities` → `200`, `/api/corpus` → `23` normas, `POST /api/chat` sin token → `401` | Verificado en el turno inmediatamente anterior |
-| **Pruebas E2E de navegador / Google Sign-In real / Gemini autenticado** | **NO ejecutadas / No verificables** | Requieren sesión Google interactiva y despliegue de reglas en `lexia-paraguay-saas` |
-| **Cobertura de ESLint en `src/` y `server/`** | **No configurada** | `eslint.config.mjs` solo activa el plugin de reglas de seguridad de Firebase |
+| **Pruebas E2E de navegador / Google Sign-In real / Gemini autenticado** | **NO ejecutadas / No verificables** | Requieren sesión Google interactiva, secretos válidos y entorno de ejecución conectado; las reglas ya están desplegadas. |
+| **Cobertura de ESLint en `src/` y `server/`** | **No configurada** | `eslint.config.mjs` solo activa el plugin de reglas de seguridad de Firebase. |
 
 ---
 
@@ -394,10 +394,10 @@ Existen **10 índices compuestos** (`queryScope: COLLECTION`), todos por `ownerI
 - **Configuraciones pendientes**:
   1. **COMPLETADO**: desplegar `firestore.rules` y `firestore.indexes.json` en `lexia-paraguay-saas`; el usuario confirmó `Deploy complete!` el 26-12-2026.
   2. Verificar manualmente en Firebase Console: Google Sign-In habilitado, `(default)` en modo producción y dominios autorizados (`ais-dev`, `ais-pre` y dominio final).
-  3. Validar ejecución real de `npm run start` (`node server.ts`) en Node 22 o ajustar script de arranque con bundle/tsx.
-  4. Inicializar Firebase Storage (opcional, solo si se habilitarán adjuntos persistentes en nube) y desplegar `storage.rules`.
-  5. Definir `ENABLE_PAID_MODELS="true"` solo si se vincula facturación a `GEMINI_API_KEY`.
-- **Requisitos mínimos para publicar**: reglas/índices desplegados + prueba real de Google Sign-In + prueba end-to-end de Chat/Expedientes/Redacción/Investigación + validación del comando `start` en modo `NODE_ENV=production`.
+  3. **PARCIAL**: script `start` usa `node --experimental-strip-types server.ts` (Node 22); falta ejecutar el arranque real en producción con secretos válidos.
+  4. **NO HABILITADO A PROPÓSITO**: Storage y sus reglas requieren decisión expresa y verificación de costos; no se desplegaron.
+  5. **DESACTIVADO**: modelos pagos y facturación no se habilitaron.
+- **Requisitos mínimos para publicar**: prueba real de Google Sign-In + prueba end-to-end de Chat/Expedientes/Redacción/Investigación + validación del comando `start` en modo `NODE_ENV=production` + verificación de dominios autorizados y secretos.
 
 ---
 
