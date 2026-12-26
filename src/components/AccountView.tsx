@@ -95,7 +95,8 @@ export function AccountView({
   const activeOrganization = organizations.find((org) => org.id === activeOrgId);
   const currentMember = members.find((member) => member.uid === user?.uid);
   const canManageMembers =
-    currentMember?.role === "owner" || currentMember?.role === "admin";
+    !activeOrgId.startsWith("personal_") &&
+    (currentMember?.role === "owner" || currentMember?.role === "admin");
 
   useEffect(() => {
     setDisplayName(user?.displayName || "");
@@ -484,15 +485,17 @@ export function AccountView({
                             <option value="asistente">Asistente</option>
                             <option value="lectura">Solo lectura</option>
                           </select>
-                          <button
-                            type="button"
-                            disabled={Boolean(memberActionUid)}
-                            onClick={() => setMemberDeleteTarget(m)}
-                            className="px-2 py-1.5 border border-[#E5B7BF] text-[#9E1B32] rounded-md disabled:opacity-50"
-                            aria-label={`Revocar acceso de ${m.email}`}
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
+                          {m.uid !== user?.uid && (
+                            <button
+                              type="button"
+                              disabled={Boolean(memberActionUid)}
+                              onClick={() => setMemberDeleteTarget(m)}
+                              className="px-2 py-1.5 border border-[#E5B7BF] text-[#9E1B32] rounded-md disabled:opacity-50"
+                              aria-label={`Revocar acceso de ${m.email}`}
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
                         </div>
                       ) : (
                         <span className="font-mono uppercase text-[11px] text-[#162B4D]">
@@ -502,6 +505,11 @@ export function AccountView({
                     </div>
                   ))}
                 </div>
+              )}
+              {activeOrgId.startsWith("personal_") && (
+                <p className="text-[11px] text-[#6B7280]">
+                  El espacio personal es privado. Para administrar colaboradores, selecciona o crea un estudio jurídico.
+                </p>
               )}
               {canManageMembers && (
                 <form onSubmit={(e) => void handleAddMember(e)} className="grid grid-cols-1 sm:grid-cols-2 gap-2 border border-[#E5E7EB] p-3">
