@@ -207,7 +207,7 @@ export const PARAGUAY_LEGAL_CORPUS: LegalCorpusItem[] = [
     summary:
       "Crea la Empresa por Acciones Simplificadas (EAS), tipo societario comercial que puede constituirse por una o más personas físicas o jurídicas mediante trámite digital en el Sistema Unificado de Atención Empresarial (SUACE). Limita la responsabilidad de los socios al monto de sus aportes; una EAS unipersonal no puede constituir ni participar en otra EAS unipersonal.",
     sourceLabel: "BACN Paraguay",
-    sourceUrl: "https://www.bacn.gov.py",
+    sourceUrl: "https://www.bacn.gov.py/leyes-paraguayas/9100/ley-n-6480-crea-la-empresa-por-acciones-simplificadas-eas",
   },
   {
     id: "ley-6380-tributaria",
@@ -235,7 +235,7 @@ export const PARAGUAY_LEGAL_CORPUS: LegalCorpusItem[] = [
     summary:
       "Crea la Dirección Nacional de Ingresos Tributarios (DNIT) como persona jurídica de derecho público autárquica y autónoma, unificando las competencias de tributos internos (ex SET) y aduaneros (ex DNA), interpretación administrativa tributaria, fiscalización y represión del contrabando.",
     sourceLabel: "DNIT Paraguay",
-    sourceUrl: "https://www.dnit.gov.py",
+    sourceUrl: "https://www.bacn.gov.py/leyes-paraguayas/12282/ley-n-7143-que-crea-la-direccion-nacional-de-ingresos-tributarios",
   },
   {
     id: "ley-7021-dnct",
@@ -330,7 +330,7 @@ export const PARAGUAY_LEGAL_CORPUS: LegalCorpusItem[] = [
     summary:
       "Antigua ley paraguaya sobre firma electrónica, firma digital, mensajes de datos y expediente electrónico (modificada por la Ley N° 4610/2012). Actualmente se encuentra derogada por la Ley N° 6822/2021; se conserva solo como referencia histórica y doctrinal.",
     sourceLabel: "BACN Paraguay",
-    sourceUrl: "https://www.bacn.gov.py",
+    sourceUrl: "https://www.bacn.gov.py/leyes-paraguayas/3550/ley-n-4017-de-validez-juridica-de-la-firma-electronica-la-firma-digital-los-mensajes-de-datos-y-el-expediente-electronico",
   },
 
   {
