@@ -3,7 +3,7 @@
   "configVersion": 1,
   "workspaces": {
     "": {
-      "name": "react-example",
+      "name": "lex-ia-paraguay",
       "dependencies": {
         "@firebase/eslint-plugin-security-rules": "^0.0.2",
         "@firebase/rules-unit-testing": "^6.0.0",
