@@ -37,9 +37,9 @@
 ## 3. Invariantes de organizaciones
 
 - El propietario de una organización no puede ser sustituido ni degradado.
-- La lista `memberUids` y `memberCount` deben permanecer sincronizados.
+- La lista `memberUids` y `memberCount` deben permanecer sincronizados mediante transacciones Firestore para altas y bajas, evitando carreras entre administradores.
 - La creación inicial de organización y su miembro owner se realiza en una operación atómica.
-- Un administrador no puede crear otro owner ni modificar la membresía del propietario.
+- Un administrador no puede crear otro owner ni modificar la membresía del propietario. La interfaz de Cuenta permite agregar miembros por UID, cambiar roles y revocar acceso; no envía invitaciones por correo.
 - El borrado de un miembro requiere que ya no figure en `memberUids`.
 - El espacio personal `personal_{uid}` pertenece exclusivamente al UID autenticado.
 - Los registros de auditoría son append-only.
@@ -56,6 +56,7 @@
 
 - Las rutas de IA requieren Firebase ID Token, correo verificado y rate limiting.
 - Las organizaciones no se autorizan solo con claims: el backend consulta la membresía actual en Firestore mediante el token del usuario.
+- El chat jurídico recupera semánticamente hasta cinco fichas del corpus paraguayo curado (26 normas/fuentes) y las incorpora como contexto de sistema; el contexto se presenta como referencia, no como prueba de vigencia. Si embeddings falla, el chat continúa sin RAG y debe declarar lo no verificado.
 - WebSockets exigen Origin válido y primer mensaje de autenticación; el token no se transmite por query string.
 - Límites de payload, sesiones por IP/UID, duración y frecuencia de mensajes.
 - Las claves Gemini son exclusivamente de servidor y nunca deben aparecer en el bundle del cliente.
@@ -96,7 +97,7 @@ npm run test:rules
 ## 8. Pendientes explícitos
 
 - Persistir rate limits y propiedad de Deep Research si se requiere operar con múltiples instancias.
-- Implementar invitaciones y administración de miembros solo con flujo verificable de aceptación por email/UID y transacciones atómicas; no simular invitaciones con cambios locales.
+- Completar invitaciones por correo con aceptación verificable de la cuenta correspondiente; la administración actual exige UID de Firebase y no envía invitaciones.
 - Diseñar almacenamiento compartido por organización si el producto decide compartir expedientes.
 - Habilitar Storage únicamente con decisión expresa, presupuesto y pruebas de seguridad.
 - Ejecutar pruebas reales de autenticación Google, Gemini, CRUD, cambio de cuenta y aislamiento entre dos cuentas antes de publicar.
