@@ -1547,6 +1547,10 @@ export async function exportAllUserCloudData(uid: string): Promise<Record<string
 export async function deleteAllUserDataAndAccount(user: User): Promise<void> {
   const uid = user.uid;
 
+  // Reauthenticate BEFORE any destructive operation. If Google rejects or the
+  // user cancels, no Firestore or Storage data has been removed.
+  await reauthenticateWithPopup(user, googleProvider);
+
   // Delete every chat page + its messages; never stop at the first 500 records.
   while (true) {
     const chatsSnap = await getDocs(
@@ -1602,17 +1606,6 @@ export async function deleteAllUserDataAndAccount(user: User): Promise<void> {
   // Delete profile doc
   await deleteDoc(doc(db, `users/${uid}/profile`, "info")).catch(() => undefined);
 
-  // Finally delete Firebase Auth account (reauthenticate if required by Firebase)
-  try {
-    await deleteUser(user);
-  } catch (err: any) {
-    if (err?.code === "auth/requires-recent-login") {
-      await reauthenticateWithPopup(user, googleProvider);
-      if (auth.currentUser) {
-        await deleteUser(auth.currentUser);
-      }
-    } else {
-      throw err;
-    }
-  }
+  // Delete the authenticated Firebase account only after all owned data is removed.
+  await deleteUser(user);
 }
