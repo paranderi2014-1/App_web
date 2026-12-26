@@ -1394,7 +1394,7 @@ export async function addOrganizationMember(
   if (!/^[a-zA-Z0-9_-]{3,128}$/.test(memberUid)) {
     throw new Error("El UID de Firebase del miembro no tiene un formato válido.");
   }
-  if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email) || email.length > 200) {
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 200) {
     throw new Error("El correo del miembro no tiene un formato válido.");
   }
   if (!MANAGED_ORG_ROLES.has(member.role)) {
@@ -1414,6 +1414,9 @@ export async function addOrganizationMember(
   const currentUids = Array.isArray(orgData.memberUids)
     ? orgData.memberUids.filter((value: unknown): value is string => typeof value === "string")
     : [];
+  if (currentUids.includes(memberUid)) {
+    throw new Error("El UID ya figura en la lista de miembros; actualiza la lista antes de volver a agregarlo.");
+  }
   if (currentUids.length >= 50) throw new Error("La organización alcanzó el límite de 50 miembros.");
   const nextUids = [...currentUids, memberUid];
   const batch = writeBatch(db);
