@@ -1492,28 +1492,51 @@ export async function loadUsageSummary(orgId: string): Promise<UsageSummary | nu
 // Export All User Data (Ley N° 6534/20 Portability)
 // -------------------------------------------------------------------
 export async function exportAllUserCloudData(uid: string): Promise<Record<string, unknown>> {
-  const collections = [
-    "chats",
-    "documents",
-    "drafts",
-    "corpus",
-    "researches",
-    "visuals",
-    "voiceSessions",
-    "calculations",
-  ];
   const output: Record<string, unknown> = {
     exportedAt: new Date().toISOString(),
     uid,
+    exportFormatVersion: 2,
   };
   const profileSnap = await getDoc(doc(db, `users/${uid}/profile`, "info"));
   output.profile = profileSnap.exists() ? profileSnap.data() : null;
 
-  for (const colName of collections) {
-    const snap = await getDocs(
-      query(collection(db, `users/${uid}/${colName}`), where("ownerId", "==", uid), limit(500))
+  // Paginate instead of silently truncating collections at the first 500 records.
+  const readOwnedCollection = async (path: string): Promise<Array<Record<string, unknown>>> => {
+    const records: Array<Record<string, unknown>> = [];
+    let cursor: QueryDocumentSnapshot<DocumentData> | undefined;
+    const pageSize = 400;
+
+    while (true) {
+      const source = collection(db, path);
+      const pageQuery = cursor
+        ? query(source, where("ownerId", "==", uid), startAfter(cursor), limit(pageSize))
+        : query(source, where("ownerId", "==", uid), limit(pageSize));
+      const snap = await getDocs(pageQuery);
+      records.push(...snap.docs.map((item) => ({ ...item.data(), id: item.id })));
+      if (snap.docs.length < pageSize) break;
+      cursor = snap.docs[snap.docs.length - 1];
+    }
+    return records;
+  };
+
+  const chats = await readOwnedCollection(`users/${uid}/chats`);
+  for (const chat of chats) {
+    const chatId = String(chat.id);
+    chat.messages = await readOwnedCollection(`users/${uid}/chats/${chatId}/messages`);
+  }
+  output.chats = chats;
+
+  const documents = await readOwnedCollection(`users/${uid}/documents`);
+  for (const legalDocument of documents) {
+    const documentIdValue = String(legalDocument.id);
+    legalDocument.qa = await readOwnedCollection(
+      `users/${uid}/documents/${documentIdValue}/qa`
     );
-    output[colName] = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+  }
+  output.documents = documents;
+
+  for (const colName of ["drafts", "corpus", "researches", "visuals", "voiceSessions", "calculations"]) {
+    output[colName] = await readOwnedCollection(`users/${uid}/${colName}`);
   }
   return output;
 }
