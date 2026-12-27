@@ -338,7 +338,7 @@ export function registerDraftWorkflowRoutes(
         ? (snap.get("auditTrail") as DocumentData[]).map((item, index) => ({ ...item, id: String(item.id || "legacy-" + index), source: "legacy_client" }))
         : [];
       const serverAudit = auditSnap.docs.map((item) => ({ id: item.id, ...serialize(item.data()), source: "server" }));
-      const auditById = new Map([...legacyAudit, ...serverAudit].map((item) => [item.id, item]));
+      const auditById = new Map([...legacyAudit, ...serverAudit].map((item) => [item.id, item] as const));
       const combinedAudit = [...auditById.values()].sort((a, b) => String(a.createdAt || "").localeCompare(String(b.createdAt || "")));
       res.json({
         versions: visibleVersions.map((item) => ({ id: item.id, ...serialize(item.data()) })),
@@ -411,5 +411,5 @@ export function registerDraftWorkflowRoutes(
       const err = error as Error & { status?: number; code?: string };
       fail(res, err.status || 503, err.code || "DRAFT_AUDIT_ERROR", err.message || "No se pudo completar la auditoría jurídica.");
     }
-  });;
+  });
 }
