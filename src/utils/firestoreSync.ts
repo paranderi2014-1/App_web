@@ -928,6 +928,7 @@ function mapDraftDoc(d: QueryDocumentSnapshot<DocumentData>): SavedDraft {
     ownerId: String(data.ownerId || ""),
     orgId: String(data.orgId || ""),
     versionNumber: Number(data.versionNumber || 0),
+    contentHash: typeof data.contentHash === "string" ? data.contentHash : undefined,
     versions: Array.isArray(data.versions) ? data.versions.slice(-8) as DraftVersion[] : [],
     reviewStatus: ["draft", "pending_approval", "approved", "changes_requested", "rejected"].includes(data.reviewStatus) ? data.reviewStatus : "draft",
     approval: data.approval && typeof data.approval === "object" ? data.approval : undefined,
