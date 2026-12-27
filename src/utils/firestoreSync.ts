@@ -58,6 +58,8 @@ import type {
   SavedCalculation,
   SavedDocumentRecord,
   SavedDraft,
+  DraftVersion,
+  DraftAuditEvent,
   SavedResearch,
   SavedVisual,
   SavedVoiceSession,
@@ -925,6 +927,11 @@ function mapDraftDoc(d: QueryDocumentSnapshot<DocumentData>): SavedDraft {
     model: data.model ? String(data.model) : undefined,
     ownerId: String(data.ownerId || ""),
     orgId: String(data.orgId || ""),
+    versionNumber: Number(data.versionNumber || 0),
+    versions: Array.isArray(data.versions) ? data.versions.slice(-8) as DraftVersion[] : [],
+    reviewStatus: ["draft", "pending_approval", "approved", "changes_requested"].includes(data.reviewStatus) ? data.reviewStatus : "draft",
+    approval: data.approval && typeof data.approval === "object" ? data.approval : undefined,
+    auditTrail: Array.isArray(data.auditTrail) ? data.auditTrail.slice(-40) as DraftAuditEvent[] : [],
   };
 }
 
@@ -993,8 +1000,32 @@ export async function saveUserDraft(uid: string, draft: SavedDraft, orgId?: stri
       docType: clampStr(draft.docType.trim() || "Instrumento jurídico", 200),
       city: clampStr(draft.city.trim() || "Asunción", 120),
       content: clampStr(draft.content, 50000),
+      versionNumber: Math.max(0, Math.min(9999, Number(draft.versionNumber || 0))),
+      versions: (draft.versions || []).slice(-8).map((version) => ({
+        id: clampStr(version.id, 100),
+        versionNumber: Math.max(1, Number(version.versionNumber || 1)),
+        title: clampStr(version.title, 200),
+        docType: clampStr(version.docType, 200),
+        city: clampStr(version.city, 120),
+        content: clampStr(version.content, 50000),
+        createdAt: clampStr(version.createdAt, 40),
+        createdByUid: clampStr(version.createdByUid, 128),
+        createdByEmail: clampStr(version.createdByEmail, 200),
+        changeSummary: clampStr(version.changeSummary, 500),
+      })),
+      reviewStatus: draft.reviewStatus || "draft",
+      auditTrail: (draft.auditTrail || []).slice(-40).map((event) => ({
+        id: clampStr(event.id, 100),
+        action: clampStr(event.action, 80),
+        actorUid: clampStr(event.actorUid, 128),
+        actorEmail: clampStr(event.actorEmail, 200),
+        details: clampStr(event.details, 500),
+        createdAt: clampStr(event.createdAt, 40),
+      })),
       updatedAt: serverTimestamp(),
     };
+    if (draft.approval) fields.approval = draft.approval;
+    else if (snap.exists()) fields.approval = null;
     if (draft.model) fields.model = clampStr(draft.model, 80);
 
     if (!snap.exists()) {
