@@ -426,11 +426,12 @@ export function DraftsView({
         professionalRegistration: approvalRegistration.trim(),
         declaration,
       });
+      const workflowState = await callWorkflowApi(`/api/drafts/${encodeURIComponent(activeDraft.id)}/workflow/history`);
       const audit = makeAuditEvent("draft.approved", "Aprobación profesional declarada de la versión " + (activeDraft.versionNumber || 1) + ".");
       const updated: SavedDraft = {
         ...activeDraft,
         reviewStatus: "approved",
-        approval: {
+        approval: workflowState.approval || {
           approvedAt: new Date().toISOString(),
           approvedByUid: actor.uid,
           approvedByEmail: actor.email,
