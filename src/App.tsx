@@ -368,7 +368,7 @@ export default function App() {
         const response = await authenticatedFetch("/api/drafts/" + encodeURIComponent(draft.id) + "/workflow/save", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ ...draft, changeSummary: "Sincronización de borrador pendiente." }),
+          body: JSON.stringify({ ...draft, versions: (draft.versions || []).slice(-250), changeSummary: "Sincronización de borrador pendiente." }),
         });
         const result = await response.json();
         if (!response.ok) throw new Error(result.error || "No se pudo sincronizar el flujo del escrito.");
@@ -1281,7 +1281,7 @@ export default function App() {
                             const response = await authenticatedFetch("/api/drafts/" + encodeURIComponent(dr.id) + "/workflow/save", {
                               method: "POST",
                               headers: { "Content-Type": "application/json" },
-                              body: JSON.stringify({ ...dr, changeSummary: "Guardado del escrito desde el editor." }),
+                              body: JSON.stringify({ ...dr, versions: (dr.versions || []).slice(-250), changeSummary: "Guardado del escrito desde el editor." }),
                             });
                             const result = await response.json();
                             if (!response.ok) throw new Error(result.error || "No se pudo guardar el flujo del escrito.");
