@@ -94,6 +94,10 @@ export function DraftsView({
   const [versionHistory, setVersionHistory] = useState<DraftVersion[]>([]);
   const activeDraft = drafts.find((draft) => draft.id === activeDraftId) ?? null;
   const activeStatus = activeDraft?.reviewStatus ?? "draft";
+  useEffect(() => {
+    setAuditReport(activeDraft?.latestAudit ?? null);
+    setAuditError("");
+  }, [activeDraftId, activeDraft?.latestAudit?.id]);
 
   const makeAuditEvent = (action: string, details: string): DraftAuditEvent => ({
     id: "da-" + Date.now() + "-" + Math.random().toString(36).slice(2, 7),
@@ -168,6 +172,22 @@ export function DraftsView({
   }, [drafts, searchText]);
 
   const handleGenerate = async () => {
+    const kind = docType.toLowerCase();
+    const isPleading = /(demanda|recurso|escrito|contestación|incidente|medida cautelar|alegato|descargo|amparo|solicitud)/i.test(kind);
+    const isContractual = /(contrato|estatuto|poder)/i.test(kind);
+    const intakeIssues: string[] = [];
+    if (!city.trim()) intakeIssues.push("Indica la ciudad o lugar de otorgamiento.");
+    if ((isPleading || isContractual) && !parties.trim()) intakeIssues.push("Identifica las partes intervinientes.");
+    if ((isPleading || kind.includes("dictamen")) && !facts.trim()) intakeIssues.push("Describe los hechos o antecedentes en orden cronológico.");
+    if (isPleading && !(pretension.trim() || terms.trim())) intakeIssues.push("Define la pretensión o el petitorio solicitado.");
+    if (isContractual && !terms.trim()) intakeIssues.push("Indica las condiciones, obligaciones y cláusulas principales.");
+    if (!isPleading && !isContractual && !kind.includes("dictamen") && !(facts.trim() || terms.trim() || legalArguments.trim())) {
+      intakeIssues.push("Aporta antecedentes, condiciones o fundamentos para orientar la redacción.");
+    }
+    if (intakeIssues.length) {
+      setError(intakeIssues.join(" "));
+      return;
+    }
     if (!isAuthenticated) {
       setError("Inicia sesión con Google para redactar borradores con IA.");
       onRequireSignIn?.();
