@@ -744,17 +744,20 @@ export default function App() {
       const response = await authenticatedFetch("/api/drafts/" + encodeURIComponent(draftId) + "/workflow/history");
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "No se pudo recuperar el historial del escrito.");
-      setDrafts((prev) => prev.map((item) => item.id === draftId ? {
-        ...item,
-        reviewStatus: data.reviewStatus || item.reviewStatus || "draft",
-        versionNumber: Number(data.versionNumber || item.versionNumber || 0),
-        reviewReason: data.reviewReason || "",
-        approval: data.approval || undefined,
-        auditTrail: Array.isArray(data.auditTrail) ? data.auditTrail : item.auditTrail,
-      } : item));
       return Array.isArray(data.versions) ? data.versions as NonNullable<SavedDraft["versions"]> : [];
     },
-    [user?.uid, setDrafts]
+    [user?.uid]
+  );
+
+  const handleLoadDraftAuditTrail = useCallback(
+    async (draftId: string) => {
+      if (!user) return [];
+      const response = await authenticatedFetch("/api/drafts/" + encodeURIComponent(draftId) + "/workflow/history");
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "No se pudo recuperar la auditoría del escrito.");
+      return Array.isArray(data.auditTrail) ? data.auditTrail as NonNullable<SavedDraft["auditTrail"]> : [];
+    },
+    [user?.uid]
   );
 
   // Lazy message loader for ChatView (eliminates N+1 initial reads)
@@ -1257,6 +1260,7 @@ export default function App() {
                 onRequireSignIn={() => void handleSignIn()}
                 actor={user ? { uid: user.uid, email: user.email || "", emailVerified: user.emailVerified, displayName: user.displayName || "" } : undefined}
                 onLoadVersions={handleLoadDraftVersions}
+                onLoadAuditTrail={handleLoadDraftAuditTrail}
                 onAuditEvent={user ? (action, details, draftId) => { void logAuditEvent(resolvedOrg, user, action, "draft", draftId, details); } : undefined}
                 hasMore={draftsHasMore}
                 onLoadMore={() => void handleLoadMoreDrafts()}
