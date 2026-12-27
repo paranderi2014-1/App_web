@@ -848,6 +848,8 @@ app.post(
       typeof req.body?.question === "string" ? req.body.question.trim().slice(0, 2000) : "";
     const contextText =
       typeof req.body?.contextText === "string" ? req.body.contextText.trim().slice(0, 30000) : "";
+    const documentContext =
+      typeof req.body?.documentContext === "string" ? req.body.documentContext.trim().slice(0, 12000) : "";
     let documentChunks: IndexedDocumentChunk[] = [];
     if (typeof req.body?.documentChunks === "string" && req.body.documentChunks.length <= 520000) {
       try {
@@ -877,6 +879,9 @@ app.post(
 
     try {
       const inputBlocks: any[] = [];
+      if (documentContext) {
+        inputBlocks.push({ type: "text", text: "METADATOS Y ANÁLISIS DEL EXPEDIENTE:\\n" + documentContext });
+      }
       if (documentChunks.length > 0) {
         const rankedChunks = await retrieveDocumentContext(question, documentChunks, 8);
         if (rankedChunks.length === 0) {
