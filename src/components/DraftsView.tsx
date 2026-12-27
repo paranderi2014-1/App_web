@@ -827,7 +827,7 @@ export function DraftsView({
                   <div className="mt-2 space-y-2 max-h-48 overflow-y-auto">
                     {[...(versionHistory.length ? versionHistory : (activeDraft.versions || []))].slice().reverse().map((version) => (
                       <div key={version.id} className="flex items-center justify-between gap-3 border border-[#E5E7EB] bg-white rounded-md px-3 py-2">
-                        <div className="min-w-0"><p className="text-xs font-medium">Versión {version.versionNumber} · {version.changeSummary}</p><p className="text-[10px] text-[#6B7280]">{formatShortDate(version.createdAt)} · {version.createdByEmail || "Sesión local"}</p></div>
+                        <div className="min-w-0"><p className="text-xs font-medium">Versión {version.versionNumber} · {version.changeSummary}</p><p className="text-[10px] text-[#6B7280]">{formatShortDate(version.createdAt)} · {version.createdByEmail || "Autor no verificado"} · {version.provenance === "legacy_client_unverified" ? "Historial anterior no verificado" : "Registro del servidor"}</p></div>
                         {version.versionNumber !== (activeDraft.versionNumber || 1) && <button type="button" onClick={() => handleRestoreVersion(version)} className="shrink-0 text-[11px] text-[#245B9E] underline">Restaurar</button>}
                       </div>
                     ))}
