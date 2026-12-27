@@ -71,6 +71,13 @@ export function DocumentsView({
 
   const activeDoc = docs.find((d) => d.id === activeDocId) ?? null;
 
+  useEffect(() => {
+    if (!activeDocId && docs.length > 0) setActiveDocId(docs[0].id);
+    if (activeDocId && docs.length > 0 && !docs.some((doc) => doc.id === activeDocId)) {
+      setActiveDocId(docs[0].id);
+    }
+  }, [activeDocId, docs]);
+
   // Load persisted QA subcollection when selecting a document
   useEffect(() => {
     if (!activeDocId || !uid) {
