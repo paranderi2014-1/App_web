@@ -137,6 +137,7 @@ service cloud.firestore {
           'partes', 'montosYPlazos', 'normasAplicables',
           'recomendaciones', 'fechasClave', 'riesgosDetectados',
           'extractedTextPreview', 'storagePath', 'downloadURL',
+          'chunkCount', 'indexedAt', 'extractionStatus',
           'createdAt', 'updatedAt'
         ])
         && isValidId(data.ownerId)
@@ -159,8 +160,29 @@ service cloud.firestore {
         && isValidOptionalString(data, 'extractedTextPreview', 12000)
         && isValidOptionalString(data, 'storagePath', 400)
         && isValidOptionalString(data, 'downloadURL', 1000)
+        && isValidOptionalNumber(data, 'chunkCount', 0, 30)
+        && isValidOptionalString(data, 'indexedAt', 40)
+        && isValidOptionalString(data, 'extractionStatus', 20)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
+    }
+
+    function isValidDocumentChunk(data) {
+      return data.keys().hasAll(['ownerId', 'orgId', 'chunkIndex', 'text', 'location', 'embedding', 'createdAt'])
+        && data.keys().hasOnly(['ownerId', 'orgId', 'chunkIndex', 'text', 'location', 'embedding', 'createdAt'])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && isValidId(data.orgId)
+        && data.chunkIndex is number
+        && data.chunkIndex >= 0
+        && data.chunkIndex <= 29
+        && isValidString(data.text, 1, 6000)
+        && isValidString(data.location, 1, 160)
+        && data.embedding is list
+        && data.embedding.size() == 256
+        && data.embedding[0] is number
+        && data.embedding[255] is number
+        && data.createdAt is timestamp;
     }
 
     function isValidDocumentQa(data) {
@@ -350,7 +372,8 @@ service cloud.firestore {
           'titulo', 'tipoDocumento', 'resumenEjecutivo',
           'partes', 'montosYPlazos', 'normasAplicables',
           'recomendaciones', 'fechasClave', 'riesgosDetectados',
-          'extractedTextPreview', 'storagePath', 'downloadURL', 'updatedAt'
+          'extractedTextPreview', 'storagePath', 'downloadURL',
+          'chunkCount', 'indexedAt', 'extractionStatus', 'updatedAt'
         ]);
       allow delete: if isOwner(userId) && isValidId(documentId);
 
@@ -364,6 +387,20 @@ service cloud.firestore {
           && incoming().createdAt == request.time
           && exists(/databases/$(database)/documents/users/$(userId)/documents/$(documentId));
         allow delete: if isOwner(userId) && isValidId(documentId) && isValidId(qaId);
+      }
+
+      match /chunks/{chunkId} {
+        allow get: if isOwner(userId) && isValidId(documentId) && isValidId(chunkId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isOwner(userId)
+          && isValidId(documentId)
+          && isValidId(chunkId)
+          && isValidDocumentChunk(incoming())
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/users/$(userId)/documents/$(documentId))
+          && get(/databases/$(database)/documents/users/$(userId)/documents/$(documentId)).data.ownerId == request.auth.uid;
+        allow update: if false;
+        allow delete: if isOwner(userId) && isValidId(documentId) && isValidId(chunkId);
       }
     }
 
