@@ -73,7 +73,6 @@ export function ChatView({
   const [activeId, setActiveId] = useState<string>(() => threads[0]?.id ?? "");
   const [role, setRole] = useState<string>("general");
   const [model, setModel] = useState<string>("gemini-helium");
-  const [useSearch, setUseSearch] = useState<boolean>(true);
   const [input, setInput] = useState<string>("");
   const [streaming, setStreaming] = useState<boolean>(false);
   const [loadingMsgs, setLoadingMsgs] = useState<boolean>(false);
@@ -288,7 +287,6 @@ export function ChatView({
           messages: historyPayload,
           role,
           model,
-          useSearch: useSearch && model !== "gemini-3.5-flash-lite",
         }),
       });
 
@@ -533,19 +531,10 @@ export function ChatView({
                 content={threadExportText}
               />
             )}
-            <label className="inline-flex items-center gap-2 text-xs text-[#4B5563] cursor-pointer select-none">
-              <input
-                type="checkbox"
-                checked={useSearch && model !== "gemini-3.5-flash-lite"}
-                disabled={model === "gemini-3.5-flash-lite"}
-                onChange={(e) => setUseSearch(e.target.checked)}
-                className="rounded border-[#D1D5DB] text-[#162B4D]"
-              />
-              <Globe className="w-3.5 h-3.5 text-[#162B4D]" />
-              <span title="La verificación normativa se activa automáticamente cuando la consulta lo requiere">
-                Web (auto)
-              </span>
-            </label>
+            <div className="inline-flex items-center gap-2 text-xs text-[#245B50]" title="Cada consulta del chat ejecuta búsqueda web. Las fuentes oficiales paraguayas se priorizan automáticamente.">
+              <Globe className="w-3.5 h-3.5" />
+              <span>Web + fuentes oficiales (siempre activa)</span>
+            </div>
           </div>
         </div>
 
@@ -672,6 +661,7 @@ export function ChatView({
                               rel="noopener noreferrer"
                               className="inline-flex items-center gap-1 text-xs text-[#162B4D] hover:text-[#9E1B32] underline"
                             >
+                              {src.hierarchy === "primaria" ? "Oficial · " : src.hierarchy === "secundaria" ? "Secundaria · " : ""}
                               {src.title || src.url.replace(/^https?:\/\//, "").slice(0, 42)}
                               <ExternalLink className="w-3 h-3 shrink-0" />
                             </a>
