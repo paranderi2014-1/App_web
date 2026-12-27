@@ -69,7 +69,7 @@ import {
   setStoredLastUid,
   testAuthenticatedConnection,
 } from "./firebase.ts";
-import { fetchServerCapabilities, setApiActiveOrgId } from "./utils/api.ts";
+import { authenticatedFetch, fetchServerCapabilities, setApiActiveOrgId } from "./utils/api.ts";
 import { getLocalMigrationSummary } from "./utils/migration.ts";
 import {
   deleteUserCalculation,
@@ -88,7 +88,6 @@ import {
   loadMoreChats,
   loadMoreDocuments,
   loadMoreDrafts,
-  loadUserDraftVersions,
   loadUserOrganizations,
   logAuditEvent,
   renameUserChat,
@@ -98,7 +97,6 @@ import {
   saveUserCalculation,
   saveUserCorpusItem,
   saveUserDocument,
-  saveUserDraft,
   saveUserResearch,
   saveUserVisual,
   saveUserVoiceSession,
@@ -366,9 +364,17 @@ export default function App() {
         await saveDocumentQaEntry(op.uid, qa.docId, qa.entry);
         return;
       }
-      case "draft":
-        await saveUserDraft(op.uid, op.payload as SavedDraft, op.orgId);
+      case "draft": {
+        const draft = op.payload as SavedDraft;
+        const response = await authenticatedFetch("/api/drafts/" + encodeURIComponent(draft.id) + "/workflow/save", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ ...draft, changeSummary: "Sincronización de borrador pendiente." }),
+        });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error || "No se pudo sincronizar el flujo del escrito.");
         return;
+      }
       case "draft_delete":
         await deleteUserDraft(op.uid, op.entityId);
         return;
@@ -733,8 +739,22 @@ export default function App() {
   );
 
   const handleLoadDraftVersions = useCallback(
-    (draftId: string) => user ? loadUserDraftVersions(user.uid, draftId) : Promise.resolve([]),
-    [user?.uid]
+    async (draftId: string) => {
+      if (!user) return [];
+      const response = await authenticatedFetch("/api/drafts/" + encodeURIComponent(draftId) + "/workflow/history");
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "No se pudo recuperar el historial del escrito.");
+      setDrafts((prev) => prev.map((item) => item.id === draftId ? {
+        ...item,
+        reviewStatus: data.reviewStatus || item.reviewStatus || "draft",
+        versionNumber: Number(data.versionNumber || item.versionNumber || 0),
+        reviewReason: data.reviewReason || "",
+        approval: data.approval || undefined,
+        auditTrail: Array.isArray(data.auditTrail) ? data.auditTrail : item.auditTrail,
+      } : item));
+      return Array.isArray(data.versions) ? data.versions as NonNullable<SavedDraft["versions"]> : [];
+    },
+    [user?.uid, setDrafts]
   );
 
   // Lazy message loader for ChatView (eliminates N+1 initial reads)
@@ -1251,7 +1271,15 @@ export default function App() {
                             orgId: resolvedOrg,
                             payload: dr,
                           },
-                          () => saveUserDraft(user.uid, dr, resolvedOrg),
+                          async () => {
+                            const response = await authenticatedFetch("/api/drafts/" + encodeURIComponent(dr.id) + "/workflow/save", {
+                              method: "POST",
+                              headers: { "Content-Type": "application/json" },
+                              body: JSON.stringify({ ...dr, changeSummary: "Guardado del escrito desde el editor." }),
+                            });
+                            const result = await response.json();
+                            if (!response.ok) throw new Error(result.error || "No se pudo guardar el flujo del escrito.");
+                          },
                           {
                             action: "draft.save",
                             resourceType: "draft",
