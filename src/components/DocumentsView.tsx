@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Edit2, ExternalLink, FileText, RefreshCw, Search, Send, Trash2, Upload } from "lucide-react";
-import type { CitationSource, CustomSemanticDoc, DocumentChunkRecord, DocumentQaEntry, LegalTrace, SavedDocumentRecord } from "../types.ts";
+import type { CitationSource, CustomSemanticDoc, DocumentChunkRecord, DocumentQaEntry, ExpedienteMetadata, ExpedienteTask, LegalTrace, SavedDocumentRecord } from "../types.ts";
 import { loadDocumentChunks, saveDocumentChunks, saveUserDocument } from "../utils/firestoreSync.ts";
 import { authenticatedFetch } from "../utils/api.ts";
 import { loadDocumentQa, saveDocumentQaEntry, uploadExpedienteFile } from "../utils/firestoreSync.ts";
@@ -59,6 +59,18 @@ export function DocumentsView({
   const [traceDocId, setTraceDocId] = useState("");
   const [analysisSources, setAnalysisSources] = useState<CitationSource[]>([]);
   const [sourcesDocId, setSourcesDocId] = useState("");
+  const [caseDraft, setCaseDraft] = useState<ExpedienteMetadata>({
+    caseNumber: "", jurisdiction: "", court: "", district: "", clientName: "",
+    opposingParty: "", clientRole: "", proceduralStage: "", status: "activo",
+    openedAt: "", assignedTo: "", notes: "", tasks: [],
+  });
+  const [caseSaving, setCaseSaving] = useState(false);
+  const [taskTitle, setTaskTitle] = useState("");
+  const [taskDescription, setTaskDescription] = useState("");
+  const [taskDueDate, setTaskDueDate] = useState("");
+  const [taskDateVerified, setTaskDateVerified] = useState(false);
+  const [taskDateSource, setTaskDateSource] = useState("");
+  const [taskPriority, setTaskPriority] = useState<ExpedienteTask["priority"]>("media");
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const filteredDocs = useMemo(() => {
@@ -73,6 +85,20 @@ export function DocumentsView({
   }, [docs, searchText]);
 
   const activeDoc = docs.find((d) => d.id === activeDocId) ?? null;
+
+  useEffect(() => {
+    setCaseDraft(activeDoc?.caseMetadata ?? {
+      caseNumber: "", jurisdiction: "", court: "", district: "", clientName: "",
+      opposingParty: "", clientRole: "", proceduralStage: "", status: "activo",
+      openedAt: "", assignedTo: "", notes: "", tasks: [],
+    });
+    setTaskTitle("");
+    setTaskDescription("");
+    setTaskDueDate("");
+    setTaskDateVerified(false);
+    setTaskDateSource("");
+    setTaskPriority("media");
+  }, [activeDocId]);
 
   useEffect(() => {
     if (!activeDocId && docs.length > 0) setActiveDocId(docs[0].id);
@@ -370,6 +396,56 @@ export function DocumentsView({
     } finally {
       setAsking(false);
     }
+  };
+
+  const handleSaveCaseMetadata = async () => {
+    if (!activeDoc) return;
+    setCaseSaving(true);
+    setError("");
+    try {
+      const updatedDoc: SavedDocumentRecord = { ...activeDoc, caseMetadata: caseDraft };
+      if (onPersistDoc) await onPersistDoc(updatedDoc);
+      else if (uid) await saveUserDocument(uid, updatedDoc, orgId);
+      onChangeDocs((prev) => prev.map((item) => item.id === updatedDoc.id ? updatedDoc : item));
+      setIndexedNotice("Datos del expediente guardados.");
+      setTimeout(() => setIndexedNotice(""), 4000);
+    } catch (err: any) {
+      setError(err?.message || "No se pudieron guardar los datos del expediente.");
+    } finally {
+      setCaseSaving(false);
+    }
+  };
+
+  const handleAddCaseTask = () => {
+    const title = taskTitle.trim();
+    if (!title) return;
+    const task: ExpedienteTask = {
+      id: `task-${Date.now()}`,
+      title,
+      description: taskDescription.trim(),
+      dueDate: taskDueDate || undefined,
+      dueDateVerified: taskDueDate ? taskDateVerified && Boolean(taskDateSource.trim()) : false,
+      dateSource: taskDateSource.trim() || undefined,
+      status: "pendiente",
+      priority: taskPriority,
+      createdAt: new Date().toISOString(),
+    };
+    setCaseDraft((prev) => ({ ...prev, tasks: [...prev.tasks, task].slice(-100) }));
+    setTaskTitle("");
+    setTaskDescription("");
+    setTaskDueDate("");
+    setTaskDateVerified(false);
+    setTaskDateSource("");
+    setTaskPriority("media");
+  };
+
+  const handleUpdateCaseTask = (taskId: string, patch: Partial<ExpedienteTask>) => {
+    setCaseDraft((prev) => ({
+      ...prev,
+      tasks: prev.tasks.map((task) => task.id === taskId
+        ? { ...task, ...patch, ...(patch.status === "cumplida" ? { completedAt: new Date().toISOString() } : {}) }
+        : task),
+    }));
   };
 
   const handlePrepareDraft = (doc: SavedDocumentRecord) => {
@@ -815,6 +891,120 @@ export function DocumentsView({
                   <p className="text-[11px] text-[#6B7280]">La recuperación de un enlace no equivale por sí sola a la confirmación de vigencia ni de integridad normativa.</p>
                 </section>
               )}
+
+              <section className="border-t border-[#E5E7EB] pt-5 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h3 className="text-sm font-semibold text-[#111827]">Gestión del expediente</h3>
+                    <p className="text-xs text-[#6B7280]">Datos procesales, responsables, actuaciones pendientes y vencimientos documentados.</p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={caseSaving}
+                    onClick={() => void handleSaveCaseMetadata()}
+                    className="px-4 py-2 text-xs font-medium text-white bg-[#162B4D] hover:bg-[#0F1F3A] disabled:opacity-50 rounded-md cursor-pointer"
+                  >
+                    {caseSaving ? "Guardando..." : "Guardar expediente"}
+                  </button>
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  <label className="text-xs text-[#4B5563]">N.º de expediente
+                    <input value={caseDraft.caseNumber} onChange={(e) => setCaseDraft((p) => ({ ...p, caseNumber: e.target.value }))} placeholder="Número / año" className="mt-1 w-full border border-[#D1D5DB] rounded-md px-3 py-2 text-sm text-[#111827]" />
+                  </label>
+                  <label className="text-xs text-[#4B5563]">Fuero / jurisdicción
+                    <input value={caseDraft.jurisdiction} onChange={(e) => setCaseDraft((p) => ({ ...p, jurisdiction: e.target.value }))} placeholder="Civil, penal, laboral..." className="mt-1 w-full border border-[#D1D5DB] rounded-md px-3 py-2 text-sm text-[#111827]" />
+                  </label>
+                  <label className="text-xs text-[#4B5563]">Juzgado / órgano
+                    <input value={caseDraft.court} onChange={(e) => setCaseDraft((p) => ({ ...p, court: e.target.value }))} placeholder="Juzgado, tribunal u órgano administrativo" className="mt-1 w-full border border-[#D1D5DB] rounded-md px-3 py-2 text-sm text-[#111827]" />
+                  </label>
+                  <label className="text-xs text-[#4B5563]">Circunscripción
+                    <input value={caseDraft.district} onChange={(e) => setCaseDraft((p) => ({ ...p, district: e.target.value }))} placeholder="Circunscripción judicial" className="mt-1 w-full border border-[#D1D5DB] rounded-md px-3 py-2 text-sm text-[#111827]" />
+                  </label>
+                  <label className="text-xs text-[#4B5563]">Cliente / representado
+                    <input value={caseDraft.clientName} onChange={(e) => setCaseDraft((p) => ({ ...p, clientName: e.target.value }))} placeholder="Nombre o razón social" className="mt-1 w-full border border-[#D1D5DB] rounded-md px-3 py-2 text-sm text-[#111827]" />
+                  </label>
+                  <label className="text-xs text-[#4B5563]">Contraparte
+                    <input value={caseDraft.opposingParty} onChange={(e) => setCaseDraft((p) => ({ ...p, opposingParty: e.target.value }))} placeholder="Parte contraria" className="mt-1 w-full border border-[#D1D5DB] rounded-md px-3 py-2 text-sm text-[#111827]" />
+                  </label>
+                  <label className="text-xs text-[#4B5563]">Carácter de intervención
+                    <input value={caseDraft.clientRole} onChange={(e) => setCaseDraft((p) => ({ ...p, clientRole: e.target.value }))} placeholder="Actor, demandado, querellante..." className="mt-1 w-full border border-[#D1D5DB] rounded-md px-3 py-2 text-sm text-[#111827]" />
+                  </label>
+                  <label className="text-xs text-[#4B5563]">Etapa procesal
+                    <input value={caseDraft.proceduralStage} onChange={(e) => setCaseDraft((p) => ({ ...p, proceduralStage: e.target.value }))} placeholder="Traslado, prueba, audiencia..." className="mt-1 w-full border border-[#D1D5DB] rounded-md px-3 py-2 text-sm text-[#111827]" />
+                  </label>
+                  <label className="text-xs text-[#4B5563]">Estado
+                    <select value={caseDraft.status} onChange={(e) => setCaseDraft((p) => ({ ...p, status: e.target.value as ExpedienteMetadata["status"] }))} className="mt-1 w-full border border-[#D1D5DB] rounded-md px-3 py-2 text-sm text-[#111827]">
+                      <option value="activo">Activo</option><option value="suspendido">Suspendido</option><option value="finalizado">Finalizado</option><option value="archivado">Archivado</option>
+                    </select>
+                  </label>
+                  <label className="text-xs text-[#4B5563]">Fecha de apertura
+                    <input type="date" value={caseDraft.openedAt} onChange={(e) => setCaseDraft((p) => ({ ...p, openedAt: e.target.value }))} className="mt-1 w-full border border-[#D1D5DB] rounded-md px-3 py-2 text-sm text-[#111827]" />
+                  </label>
+                  <label className="text-xs text-[#4B5563]">Profesional responsable
+                    <input value={caseDraft.assignedTo} onChange={(e) => setCaseDraft((p) => ({ ...p, assignedTo: e.target.value }))} placeholder="Responsable del seguimiento" className="mt-1 w-full border border-[#D1D5DB] rounded-md px-3 py-2 text-sm text-[#111827]" />
+                  </label>
+                </div>
+                <label className="block text-xs text-[#4B5563]">Observaciones internas
+                  <textarea value={caseDraft.notes} onChange={(e) => setCaseDraft((p) => ({ ...p, notes: e.target.value }))} rows={3} maxLength={4000} placeholder="Antecedentes de gestión, instrucciones del cliente y observaciones..." className="mt-1 w-full border border-[#D1D5DB] rounded-md px-3 py-2 text-sm text-[#111827]" />
+                </label>
+
+                <div className="border-t border-[#E5E7EB] pt-4 space-y-3">
+                  <div>
+                    <h4 className="text-sm font-semibold text-[#111827]">Actuaciones y vencimientos</h4>
+                    <p className="text-xs text-[#6B7280]">El sistema no calcula plazos procesales por inferencia. Marcá una fecha como confirmada únicamente cuando conste su fuente y cómputo.</p>
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    <label className="text-xs text-[#4B5563] md:col-span-2">Actuación pendiente
+                      <input value={taskTitle} onChange={(e) => setTaskTitle(e.target.value)} placeholder="Ej. Contestar traslado, ofrecer pruebas, presentar informe..." className="mt-1 w-full border border-[#D1D5DB] rounded-md px-3 py-2 text-sm text-[#111827]" />
+                    </label>
+                    <label className="text-xs text-[#4B5563]">Descripción
+                      <input value={taskDescription} onChange={(e) => setTaskDescription(e.target.value)} placeholder="Detalle de la gestión" className="mt-1 w-full border border-[#D1D5DB] rounded-md px-3 py-2 text-sm text-[#111827]" />
+                    </label>
+                    <label className="text-xs text-[#4B5563]">Prioridad
+                      <select value={taskPriority} onChange={(e) => setTaskPriority(e.target.value as ExpedienteTask["priority"])} className="mt-1 w-full border border-[#D1D5DB] rounded-md px-3 py-2 text-sm text-[#111827]">
+                        <option value="urgente">Urgente</option><option value="alta">Alta</option><option value="media">Media</option><option value="baja">Baja</option>
+                      </select>
+                    </label>
+                    <label className="text-xs text-[#4B5563]">Fecha de vencimiento (si consta)
+                      <input type="date" value={taskDueDate} onChange={(e) => { setTaskDueDate(e.target.value); setTaskDateVerified(false); }} className="mt-1 w-full border border-[#D1D5DB] rounded-md px-3 py-2 text-sm text-[#111827]" />
+                    </label>
+                    <label className="text-xs text-[#4B5563]">Fuente de la fecha
+                      <input value={taskDateSource} onChange={(e) => { setTaskDateSource(e.target.value); if (!e.target.value.trim()) setTaskDateVerified(false); }} placeholder="Notificación, providencia, cédula, resolución..." className="mt-1 w-full border border-[#D1D5DB] rounded-md px-3 py-2 text-sm text-[#111827]" />
+                    </label>
+                    <label className="md:col-span-2 flex items-center gap-2 text-xs text-[#374151]">
+                      <input type="checkbox" checked={taskDateVerified} disabled={!taskDueDate || !taskDateSource.trim()} onChange={(e) => setTaskDateVerified(e.target.checked)} />
+                      Fecha y cómputo revisados por el profesional
+                    </label>
+                  </div>
+                  <button type="button" disabled={!taskTitle.trim()} onClick={handleAddCaseTask} className="px-3 py-2 text-xs font-medium text-[#162B4D] border border-[#C7D2E0] hover:bg-[#F3F6FA] disabled:opacity-50 rounded-md cursor-pointer">Agregar actuación</button>
+                  <div className="space-y-2">
+                    {caseDraft.tasks.length === 0 ? <p className="text-xs text-[#6B7280]">No hay actuaciones registradas.</p> : caseDraft.tasks.map((task) => {
+                      const today = new Date().toLocaleDateString("en-CA");
+                      const overdue = Boolean(task.dueDate && task.dueDateVerified && task.dueDate < today && task.status !== "cumplida" && task.status !== "cancelada");
+                      return (
+                        <div key={task.id} className="border border-[#E5E7EB] p-3 flex flex-wrap items-start justify-between gap-3">
+                          <div className="min-w-0 flex-1 space-y-1">
+                            <p className="text-sm font-medium text-[#111827]">{task.title}</p>
+                            {task.description && <p className="text-xs text-[#4B5563]">{task.description}</p>}
+                            <p className="text-[11px] text-[#6B7280]">
+                              Prioridad: {task.priority} · {task.dueDate ? `Vence: ${task.dueDate}` : "Sin fecha registrada"}
+                              {task.dueDate && !task.dueDateVerified ? " · Fecha pendiente de confirmación" : ""}
+                              {task.dateSource ? ` · Fuente: ${task.dateSource}` : ""}
+                            </p>
+                            {overdue && <p className="text-xs font-semibold text-[#9E1B32]">Vencimiento confirmado superado</p>}
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <select value={task.status} onChange={(e) => handleUpdateCaseTask(task.id, { status: e.target.value as ExpedienteTask["status"] })} className="border border-[#D1D5DB] rounded px-2 py-1 text-xs">
+                              <option value="pendiente">Pendiente</option><option value="en_curso">En curso</option><option value="cumplida">Cumplida</option><option value="cancelada">Cancelada</option>
+                            </select>
+                            <button type="button" onClick={() => setCaseDraft((p) => ({ ...p, tasks: p.tasks.filter((item) => item.id !== task.id) }))} className="text-xs text-[#9E1B32] underline">Eliminar</button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              </section>
 
               {/* Grounded follow-up Q&A (now persisted to Firestore subcollection!) */}
               <div className="border-t border-[#E5E7EB] pt-5 space-y-4">
