@@ -186,13 +186,14 @@ export function DraftsView({
   const handleGenerate = async () => {
     const kind = docType.toLowerCase();
     const isPleading = /(demanda|recurso|escrito|contestación|incidente|medida cautelar|alegato|descargo|amparo|solicitud)/i.test(kind);
-    const isContractual = /(contrato|estatuto|poder)/i.test(kind);
+    const isContractual = /(contrato|alquiler|estatuto|poder)/i.test(kind);
+    const isNotice = /(intimación|notificación|carta)/i.test(kind);
     const intakeIssues: string[] = [];
     if (!city.trim()) intakeIssues.push("Indica la ciudad o lugar de otorgamiento.");
-    if ((isPleading || isContractual) && !parties.trim()) intakeIssues.push("Identifica las partes intervinientes.");
-    if ((isPleading || kind.includes("dictamen")) && !facts.trim()) intakeIssues.push("Describe los hechos o antecedentes en orden cronológico.");
+    if ((isPleading || isContractual || isNotice) && !parties.trim()) intakeIssues.push("Identifica las partes intervinientes.");
+    if ((isPleading || kind.includes("dictamen") || isNotice) && !facts.trim()) intakeIssues.push("Describe los hechos o antecedentes en orden cronológico.");
     if (isPleading && !(pretension.trim() || terms.trim())) intakeIssues.push("Define la pretensión o el petitorio solicitado.");
-    if (isContractual && !terms.trim()) intakeIssues.push("Indica las condiciones, obligaciones y cláusulas principales.");
+    if ((isContractual || isNotice) && !terms.trim()) intakeIssues.push("Indica las condiciones, obligaciones y cláusulas principales.");
     if (!isPleading && !isContractual && !kind.includes("dictamen") && !(facts.trim() || terms.trim() || legalArguments.trim())) {
       intakeIssues.push("Aporta antecedentes, condiciones o fundamentos para orientar la redacción.");
     }
