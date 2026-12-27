@@ -3,7 +3,7 @@ import { Edit2, ExternalLink, FileText, RefreshCw, Search, Send, Trash2, Upload 
 import type { CitationSource, CustomSemanticDoc, DocumentChunkRecord, DocumentQaEntry, ExpedienteMetadata, ExpedienteTask, LegalTrace, SavedDocumentRecord } from "../types.ts";
 import { loadDocumentChunks, saveDocumentChunks, saveUserDocument } from "../utils/firestoreSync.ts";
 import { authenticatedFetch } from "../utils/api.ts";
-import { loadDocumentQa, saveDocumentQaEntry, uploadExpedienteFile } from "../utils/firestoreSync.ts";
+import { loadDocumentQa, loadDocumentsByCaseNumber, saveDocumentQaEntry, uploadExpedienteFile } from "../utils/firestoreSync.ts";
 import { formatBytes, formatShortDate } from "../utils/storage.ts";
 import { ConfirmDialog } from "./ConfirmDialog.tsx";
 import { ExportButtons } from "./ExportButtons.tsx";
@@ -302,9 +302,16 @@ export function DocumentsView({
     try {
       const formData = new FormData();
       formData.append("question", question.trim());
-      const caseNumber = activeDoc.caseMetadata?.caseNumber.trim().toLowerCase() || "";
+      const caseNumber = activeDoc.caseMetadata?.caseNumber.trim() || "";
+      const persistedCaseDocuments = caseNumber && uid
+        ? await loadDocumentsByCaseNumber(uid, caseNumber)
+        : [];
+      const documentsById = new Map(persistedCaseDocuments.map((item) => [item.id, item]));
+      docs.forEach((item) => documentsById.set(item.id, item));
       const linkedDocuments = caseNumber
-        ? docs.filter((item) => item.id !== activeDoc.id && item.caseMetadata?.caseNumber.trim().toLowerCase() === caseNumber)
+        ? Array.from(documentsById.values()).filter((item) =>
+            item.id !== activeDoc.id && item.caseMetadata?.caseNumber.trim() === caseNumber
+          )
         : [];
       const caseDocuments = [activeDoc, ...linkedDocuments];
       if (caseDocuments.length > 8) {
