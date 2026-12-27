@@ -3,6 +3,10 @@ import { getApp } from "firebase-admin/app";
 import { FieldValue, getFirestore } from "firebase-admin/firestore";
 import type { Express, Request, RequestHandler, Response } from "express";
 import { z } from "zod";
+import { ai, extractFullOutputText, extractSources } from "./gemini.ts";
+import { isOfficialParaguayLegalSource } from "./legalSources.ts";
+import { prepareDynamicLegalContext } from "./legalResearchEngine.ts";
+import { buildLegalSafetyRulesBlock, LEGAL_SAFETY_POLICY_VERSION } from "./legalSafety.ts";
 import type { AuthenticatedUser } from "./auth.ts";
 import { getFirestoreDatabaseId } from "./auth.ts";
 
@@ -333,36 +337,54 @@ export function registerDraftWorkflowRoutes(
   app.post("/api/drafts/:draftId/workflow/audit", requireAuth, heavyRateLimit, async (req, res) => {
     const actor = actorOf(req);
     const draftId = String(req.params.draftId || "");
-    if (!actor || !ID_PATTERN.test(draftId)) {
-      fail(res, 400, "DRAFT_ID_INVALID", "El identificador del escrito no es válido.");
-      return;
-    }
+    if (!actor || !ID_PATTERN.test(draftId)) { fail(res, 400, "DRAFT_ID_INVALID", "El identificador del escrito no es válido."); return; }
     const ref = draftPath(actor.uid, draftId);
     try {
       const snap = await ref.get();
-      if (!requireOwnedDraft(actor, snap.data())) {
-        fail(res, 404, "DRAFT_NOT_FOUND", "No se encontró el escrito solicitado.");
-        return;
-      }
-      const [versionsSnap, auditSnap] = await Promise.all([
-        ref.collection("versions").orderBy("versionNumber", "asc").limit(500).get(),
-        ref.collection("workflowAudit").orderBy("createdAt", "asc").limit(1000).get(),
-      ]);
-      const serialize = (value: FirebaseFirestore.DocumentData) => ({
-        ...value,
-        createdAt: value.createdAt?.toDate?.()?.toISOString?.() || null,
-      });
-      res.json({
-        versions: versionsSnap.docs.map((item) => ({ id: item.id, ...serialize(item.data()) })),
-        auditTrail: auditSnap.docs.map((item) => ({ id: item.id, ...serialize(item.data()) })),
-        reviewStatus: snap.get("reviewStatus") || "draft",
-        versionNumber: Number(snap.get("versionNumber") || 0),
-        reviewReason: String(snap.get("reviewReason") || ""),
-        approval: snap.get("approval") || null,
-      });
+      const current = snap.data();
+      if (!requireOwnedDraft(actor, current)) { fail(res, 404, "DRAFT_NOT_FOUND", "No se encontró el escrito solicitado."); return; }
+      const versionNumber = Number(current?.versionNumber || 0);
+      const content = String(current?.content || "");
+      if (!content.trim() || versionNumber < 1) { fail(res, 409, "DRAFT_NOT_READY_FOR_AUDIT", "Guarda una versión completa antes de solicitar la auditoría."); return; }
+      const contentHash = String(current?.contentHash || hashContent(content));
+      const dynamic = await prepareDynamicLegalContext(
+        String(current?.docType || "") + " " + String(current?.title || "") + " " + content.slice(0, 14000),
+        { module: "drafts_audit", uid: actor.uid, enableLiveProbe: true, webSearchSupported: true, maxProbeSources: 5 }
+      );
+      const prompt = [
+        "Realiza una AUDITORÍA JURÍDICA INDEPENDIENTE del escrito; no lo reescribas ni presupongas que es correcto.",
+        "Tipo de instrumento: " + String(current?.docType || "No indicado"),
+        "Título: " + String(current?.title || "No indicado"),
+        "Lugar: " + String(current?.city || "No indicado") + ", Paraguay",
+        "Texto íntegro de la versión sometida a auditoría:", content,
+        "Examina: competencia, legitimación y personería; coherencia entre hechos, pretensión, prueba y petitorio; contradicciones; requisitos formales según fuero y etapa; normas citadas, número/año/artículo y vigencia; jurisprudencia, identificación y pertinencia; plazos solo si están verificados; omisiones y riesgos.",
+        "Entrega resumen ejecutivo; hallazgos críticos/altos/medios/bajos; cita o requisito, resultado, fuente oficial y estado; inconsistencias; información faltante; correcciones concretas. Distingue [VERIFICADO EN FUENTE OFICIAL], [NO VERIFICADO], [DATO DEL CLIENTE] y [INFERENCIA]. No inventes hechos, artículos, fallos, expedientes, fechas, plazos ni URLs.",
+      ].join("\n\n");
+      const interaction = await ai.interactions.create({
+        model: "gemini-helium", input: prompt, tools: [{ type: "google_search" }],
+        system_instruction: "Actúas como auditor jurídico independiente especializado en Derecho paraguayo. Detecta riesgos, no valides automáticamente. Prioriza BACN, Gaceta Oficial, CSJ/Poder Judicial y el órgano público competente. Distingue vigencia comprobada, antecedentes y proyectos. No sustituyas el juicio profesional.\n\n" + buildLegalSafetyRulesBlock("full") + "\n\n" + dynamic.promptContext,
+        store: false,
+      } as any);
+      const allSources = extractSources(interaction);
+      const sources = allSources.filter((source) => isOfficialParaguayLegalSource(source.url)).slice(0, 20);
+      const excludedSourceCount = allSources.length - sources.length;
+      const sourceWarning = sources.length === 0
+        ? "No se recuperaron citas de fuentes oficiales paraguayas. Los extremos normativos y jurisprudenciales deben cotejarse manualmente antes de aprobar."
+        : (excludedSourceCount ? "Se excluyeron " + excludedSourceCount + " fuente(s) ajena(s) al directorio oficial admitido." : "");
+      const report = extractFullOutputText(interaction);
+      const auditRef = ref.collection("legalAudits").doc();
+      const consultedAt = new Date().toISOString();
+      const auditRecord = { versionNumber, contentHash, report, sources, sourceWarning, legalTrace: dynamic.legalTrace, policyVersion: LEGAL_SAFETY_POLICY_VERSION, actorUid: actor.uid, actorEmail: actor.email, actorRole: actor.orgRole, createdAt: FieldValue.serverTimestamp() };
+      const batch = db().batch();
+      batch.create(auditRef, auditRecord);
+      batch.set(ref, { latestAudit: { id: auditRef.id, versionNumber, contentHash, report, sources, sourceWarning, policyVersion: LEGAL_SAFETY_POLICY_VERSION, consultedAt }, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+      const eventRef = ref.collection("workflowAudit").doc();
+      batch.create(eventRef, { action: "draft.legal_audit_completed", details: "Auditoría jurídica independiente de la versión " + versionNumber + ".", versionNumber, contentHash, actorUid: actor.uid, actorEmail: actor.email, actorName: actor.name || actor.email, actorRole: actor.orgRole, createdAt: FieldValue.serverTimestamp() });
+      await batch.commit();
+      res.json({ ok: true, audit: { id: auditRef.id, versionNumber, contentHash, report, sources, sourceWarning, legalTrace: dynamic.legalTrace, policyVersion: LEGAL_SAFETY_POLICY_VERSION, consultedAt } });
     } catch (error) {
-      const err = error as Error & { message?: string };
-      fail(res, 503, "DRAFT_HISTORY_UNAVAILABLE", err.message || "No se pudo recuperar el historial del escrito.");
+      const err = error as Error & { status?: number; code?: string };
+      fail(res, err.status || 503, err.code || "DRAFT_AUDIT_ERROR", err.message || "No se pudo completar la auditoría jurídica.");
     }
-  });
+  });;
 }
