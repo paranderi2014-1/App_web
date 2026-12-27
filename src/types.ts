@@ -355,6 +355,7 @@ export interface SavedDraft {
   orgId?: string;
   versionNumber?: number;
   contentHash?: string;
+  integrityStatus?: "intact" | "mismatch" | "legacy_unverified";
   versions?: DraftVersion[];
   reviewStatus?: DraftReviewStatus;
   approval?: DraftApproval;
