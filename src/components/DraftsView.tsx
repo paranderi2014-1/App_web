@@ -230,7 +230,7 @@ export function DraftsView({
       newDraft.versions = [makeVersion(newDraft, 1, "Versión inicial generada con asistencia de IA.")];
       newDraft.auditTrail = [makeAuditEvent("draft.created", "Se generó el borrador inicial.")];
       onChangeDrafts((prev) => [newDraft, ...prev]);
-      onPersistDraft?.(newDraft);
+      await onPersistDraft?.(newDraft);
       onAuditEvent?.("draft.created", "Se generó un nuevo borrador con búsqueda jurídica web.", newDraft.id);
       setActiveDraftId(newDraft.id);
       setEditorText(data.draft);
@@ -252,8 +252,8 @@ export function DraftsView({
       const existing = drafts.find((d) => d.id === activeDraftId);
       const nextTitle = title.trim() || existing?.title || "Borrador sin título";
       const contentChanged = !existing || existing.content !== editorText || existing.title !== nextTitle;
-      let nextVersion = existing?.versionNumber || existing?.versions?.length || 0;
-      let nextVersions = [...(existing?.versions || [])];
+      let nextVersion = existing?.versionNumber || versionHistory.length || existing?.versions?.length || 0;
+      let nextVersions = [...(versionHistory.length ? versionHistory : (existing?.versions || []))];
       if (contentChanged) {
         if (existing?.content && nextVersions.length === 0) {
           nextVersion = Math.max(1, nextVersion);
@@ -277,7 +277,8 @@ export function DraftsView({
         versions: nextVersions,
         reviewStatus: contentChanged ? "draft" : (existing?.reviewStatus || "draft"),
         approval: contentChanged ? undefined : existing?.approval,
-        sourceWarning: contentChanged ? "Esta versión fue modificada manualmente; las fuentes de la generación original no acreditan la verificación de los cambios. Requiere revisión jurídica." : existing?.sourceWarning,
+        sourceWarning: contentChanged ? "Esta versión fue modificada manualmente; las fuentes de la generación original no acreditan la verificación de los cambios. Requiere nueva auditoría jurídica." : existing?.sourceWarning,
+        latestAudit: contentChanged ? undefined : existing?.latestAudit,
         auditTrail: [...(existing?.auditTrail || []), audit],
       };
       onChangeDrafts((prev) => prev.map((d) => (d.id === activeDraftId ? updatedDraft : d)));
