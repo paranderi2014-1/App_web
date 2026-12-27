@@ -122,7 +122,8 @@ export const OFFICIAL_PARAGUAY_SOURCE_CATALOG: readonly OfficialParaguaySourceIn
   {id:"consejo_magistratura",label:"Consejo de la Magistratura",url:"https://www.cm.gov.py/",host:"cm.gov.py",category:"organos_extrajudiciales",hierarchy:"primaria",fallbackOrder:17,capabilities:["concursos","reglamentos","resoluciones"],description:"Fuente institucional para reglamentos, convocatorias y resoluciones del Consejo de la Magistratura."},
   {id:"jem",label:"Jurado de Enjuiciamiento de Magistrados",url:"https://www.jem.gov.py/",host:"jem.gov.py",category:"organos_extrajudiciales",hierarchy:"primaria",fallbackOrder:18,capabilities:["enjuiciamiento_magistrados","reglamentos","resoluciones"],description:"Fuente institucional para reglamentos y resoluciones del JEM."},
   {id:"mic",label:"MIC — Ministerio de Industria y Comercio",url:"https://www.mic.gov.py/",host:"mic.gov.py",category:"administracion_publica",hierarchy:"primaria",fallbackOrder:19,capabilities:["sociedades","eas","comercio","resoluciones"],description:"Fuente institucional para reglamentación y actos administrativos de industria y comercio."},
-  {id:"mef",label:"MEF — Ministerio de Economía y Finanzas",url:"https://www.mef.gov.py/",host:"mef.gov.py",category:"administracion_publica",hierarchy:"primaria",fallbackOrder:20,capabilities:["finanzas_publicas","presupuesto","funcion_publica","resoluciones"],description:"Fuente institucional para reglamentación financiera, presupuestaria y administrativa."}
+  {id:"mef",label:"MEF — Ministerio de Economía y Finanzas",url:"https://www.mef.gov.py/",host:"mef.gov.py",category:"administracion_publica",hierarchy:"primaria",fallbackOrder:20,capabilities:["finanzas_publicas","presupuesto","funcion_publica","resoluciones"],description:"Fuente institucional para reglamentación financiera, presupuestaria y administrativa."},
+  { id: "mitic", label: "MITIC — Ministerio de Tecnologías de la Información y Comunicación", url: "https://www.mitic.gov.py/", host: "mitic.gov.py", category: "administracion_publica", hierarchy: "primaria", fallbackOrder: 21, capabilities: ["gobierno_digital", "firma_electronica", "interoperabilidad", "resoluciones"], description: "Fuente institucional para políticas, reglamentación y actos administrativos de gobierno digital y TIC." },
 ];
 
 const OFFICIAL_PARAGUAY_LEGAL_HOSTS = [
@@ -134,6 +135,7 @@ const OFFICIAL_PARAGUAY_LEGAL_HOSTS = [
   "dnit.gov.py", "contrataciones.gov.py", "mtess.gov.py", "minna.gov.py",
   "mujer.gov.py", "ministeriopublico.gov.py", "mdp.gov.py", "cm.gov.py",
   "jem.gov.py", "mic.gov.py", "mef.gov.py",
+  "mitic.gov.py",
 ];
 
 const PRIMARY_HOSTS = [
@@ -161,6 +163,7 @@ const PRIMARY_HOSTS = [
   "cm.gov.py",
   "jem.gov.py",
   "mic.gov.py",
+  "mitic.gov.py",
   "mef.gov.py",
   "mspbs.gov.py",
   "mre.gov.py",
