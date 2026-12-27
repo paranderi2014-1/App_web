@@ -757,7 +757,10 @@ export async function saveDocumentChunks(
   // Replace the index in one atomic Firestore batch so a failed write cannot
   // leave the document without its previous semantic index.
   const batch = writeBatch(db);
-  existing.docs.forEach((item) => batch.delete(item.ref));
+  const incomingIds = new Set(chunks.map((chunk) => safeId(chunk.id, "chunk")));
+  existing.docs.forEach((item) => {
+    if (!incomingIds.has(item.id)) batch.delete(item.ref);
+  });
   chunks.forEach((chunk) => {
     const chunkId = safeId(chunk.id, "chunk");
     if (!Array.isArray(chunk.embedding) || chunk.embedding.length !== 768 ||
