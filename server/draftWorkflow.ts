@@ -398,9 +398,9 @@ export function registerDraftWorkflowRoutes(
         return;
       }
       const [versionsSnap, auditSnap, legalAuditsSnap] = await Promise.all([
-        ref.collection("versions").orderBy("versionNumber", "asc").limit(500).get(),
-        ref.collection("workflowAudit").orderBy("createdAt", "asc").limit(1000).get(),
-        ref.collection("legalAudits").orderBy("createdAt", "asc").limit(200).get(),
+        ref.collection("versions").orderBy("versionNumber", "desc").limit(500).get(),
+        ref.collection("workflowAudit").orderBy("createdAt", "desc").limit(1000).get(),
+        ref.collection("legalAudits").orderBy("createdAt", "desc").limit(200).get(),
       ]);
       const serialize = (value: DocumentData) => {
         const createdAt = typeof value.createdAt === "string"
@@ -417,10 +417,10 @@ export function registerDraftWorkflowRoutes(
       const legacyAudit = Array.isArray(snap.get("auditTrail"))
         ? (snap.get("auditTrail") as DocumentData[]).map((item, index) => ({ ...item, id: String(item.id || "legacy-" + index), source: "legacy_client" }))
         : [];
-      const serverAudit = auditSnap.docs.map((item) => ({ id: item.id, ...serialize(item.data()), source: "server" }));
+      const serverAudit = auditSnap.docs.slice().reverse().map((item) => ({ id: item.id, ...serialize(item.data()), source: "server" }));
       const auditById = new Map([...legacyAudit, ...serverAudit].map((item) => [item.id, item] as const));
       const combinedAudit = [...auditById.values()].sort((a, b) => String(a.createdAt || "").localeCompare(String(b.createdAt || "")));
-      const legalAudits = legalAuditsSnap.docs.map((item) => {
+      const legalAudits = legalAuditsSnap.docs.slice().reverse().map((item) => {
         const data = serialize(item.data());
         return { id: item.id, ...data, consultedAt: data.createdAt };
       });
@@ -430,7 +430,7 @@ export function registerDraftWorkflowRoutes(
       }));
       const integrityStatus = !storedHash ? "legacy_unverified" : actualHash === storedHash ? "intact" : "mismatch";
       res.json({
-        versions: visibleVersions.map((item) => ({ id: item.id, ...serialize(item.data()), provenance: item.id.startsWith("server-v") ? (item.get("provenance") || "server") : "legacy_client_unverified" })),
+        versions: visibleVersions.slice().reverse().map((item) => ({ id: item.id, ...serialize(item.data()), provenance: item.id.startsWith("server-v") ? (item.get("provenance") || "server") : "legacy_client_unverified" })),
         auditTrail: combinedAudit,
         legalAudits,
         integrityStatus,
