@@ -79,7 +79,7 @@ function requireOwnedDraft(
   actor: AuthenticatedUser,
   data: DocumentData | undefined
 ): boolean {
-  return Boolean(data && data.ownerId === actor.uid && data.orgId === actor.orgId);
+  return Boolean(data && data.ownerId === actor.uid);
 }
 
 export function registerDraftWorkflowRoutes(
@@ -145,7 +145,7 @@ export function registerDraftWorkflowRoutes(
         const nextStatus = contentChanged ? "draft" : String(existing?.reviewStatus || "draft");
         const parent: Record<string, unknown> = {
           ownerId: actor.uid,
-          orgId: actor.orgId,
+          orgId: existing?.orgId || actor.orgId,
           title: input.title,
           docType: input.docType,
           city: input.city,
@@ -203,6 +203,9 @@ export function registerDraftWorkflowRoutes(
         if (!requireOwnedDraft(actor, snap.data())) {
           throw Object.assign(new Error("No tienes acceso a este escrito."), { status: 403, code: "DRAFT_FORBIDDEN" });
         }
+        if (String(snap.get("orgId") || "") !== actor.orgId) {
+          throw Object.assign(new Error("Selecciona el estudio al que pertenece este escrito para remitirlo a revisión."), { status: 403, code: "DRAFT_ORG_MISMATCH" });
+        }
         if (Number(snap.get("versionNumber")) !== versionNumber) {
           throw Object.assign(new Error("La versión cambió. Guarda y vuelve a remitir el escrito."), { status: 409, code: "DRAFT_VERSION_STALE" });
         }
@@ -254,6 +257,9 @@ export function registerDraftWorkflowRoutes(
         const snap = await tx.get(ref);
         if (!requireOwnedDraft(actor, snap.data())) {
           throw Object.assign(new Error("No tienes acceso a este escrito."), { status: 403, code: "DRAFT_FORBIDDEN" });
+        }
+        if (String(snap.get("orgId") || "") !== actor.orgId) {
+          throw Object.assign(new Error("La decisión debe registrarse desde el estudio al que pertenece este escrito."), { status: 403, code: "DRAFT_ORG_MISMATCH" });
         }
         if (snap.get("reviewStatus") !== "pending_approval" || Number(snap.get("submittedVersionNumber")) !== decision.versionNumber || Number(snap.get("versionNumber")) !== decision.versionNumber) {
           throw Object.assign(new Error("La versión remitida ya no está pendiente o fue modificada. Debe remitirse nuevamente."), { status: 409, code: "REVIEW_VERSION_MISMATCH" });
