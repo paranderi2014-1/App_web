@@ -490,7 +490,7 @@ export function registerDraftWorkflowRoutes(
       const auditRecord = { versionNumber, contentHash, report, sources, sourceWarning, legalTrace: dynamic.legalTrace, policyVersion: LEGAL_SAFETY_POLICY_VERSION, actorUid: actor.uid, actorEmail: actor.email, actorRole: actor.orgRole, createdAt: FieldValue.serverTimestamp() };
       const batch = db().batch();
       batch.create(auditRef, auditRecord);
-      batch.set(ref, { latestAudit: { id: auditRef.id, versionNumber, contentHash, report, sources, sourceWarning, policyVersion: LEGAL_SAFETY_POLICY_VERSION, consultedAt }, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+      batch.set(ref, { latestAudit: { id: auditRef.id, versionNumber, contentHash, report, sources, sourceWarning, legalTrace: dynamic.legalTrace, policyVersion: LEGAL_SAFETY_POLICY_VERSION, consultedAt }, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
       const eventRef = ref.collection("workflowAudit").doc();
       batch.create(eventRef, { action: "draft.legal_audit_completed", details: "Auditoría jurídica independiente de la versión " + versionNumber + ".", versionNumber, contentHash, actorUid: actor.uid, actorEmail: actor.email, actorName: actor.name || actor.email, actorRole: actor.orgRole, createdAt: FieldValue.serverTimestamp() });
       await batch.commit();
