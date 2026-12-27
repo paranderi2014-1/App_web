@@ -420,10 +420,16 @@ export function registerDraftWorkflowRoutes(
         const data = serialize(item.data());
         return { id: item.id, ...data, consultedAt: data.createdAt };
       });
+      const storedHash = String(snap.get("contentHash") || "");
+      const actualHash = hashContent(JSON.stringify({
+        title: snap.get("title"), docType: snap.get("docType"), city: snap.get("city"), content: snap.get("content"),
+      }));
+      const integrityStatus = !storedHash ? "legacy_unverified" : actualHash === storedHash ? "intact" : "mismatch";
       res.json({
         versions: visibleVersions.map((item) => ({ id: item.id, ...serialize(item.data()), provenance: item.id.startsWith("server-v") ? (item.get("provenance") || "server") : "legacy_client_unverified" })),
         auditTrail: combinedAudit,
         legalAudits,
+        integrityStatus,
         reviewStatus: snap.get("reviewStatus") || "draft",
         versionNumber: Number(snap.get("versionNumber") || 0),
         contentHash: String(snap.get("contentHash") || ""),
