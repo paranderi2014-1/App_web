@@ -14,6 +14,7 @@ interface DocumentsViewProps {
   docs: SavedDocumentRecord[];
   onChangeDocs: (docs: SavedDocumentRecord[] | ((prev: SavedDocumentRecord[]) => SavedDocumentRecord[])) => void;
   onIndexDocument: (item: CustomSemanticDoc) => void;
+  onSendToDraft?: (content: string, title: string) => void;
   onPersistDoc?: (doc: SavedDocumentRecord) => Promise<void> | void;
   onDeleteDoc?: (docId: string, storagePath?: string) => void;
   onRenameDoc?: (docId: string, titulo: string) => void;
@@ -29,6 +30,7 @@ export function DocumentsView({
   docs,
   onChangeDocs,
   onIndexDocument,
+  onSendToDraft,
   onPersistDoc,
   onDeleteDoc,
   onRenameDoc,
@@ -347,6 +349,24 @@ export function DocumentsView({
     }
   };
 
+  const handlePrepareDraft = (doc: SavedDocumentRecord) => {
+    const a = doc.analysis;
+    const context = [
+      `DOCUMENTO BASE: ${doc.fileName}`,
+      `Título: ${a.titulo}`,
+      `Tipo: ${a.tipoDocumento}`,
+      `RESUMEN EJECUTIVO:\n${a.resumenEjecutivo}`,
+      a.partes.length ? `PARTES Y ORGANISMOS:\n${a.partes.map((item) => `- ${item}`).join("\n")}` : "",
+      a.fechasClave.length ? `FECHAS IDENTIFICADAS:\n${a.fechasClave.map((item) => `- ${item.fecha}: ${item.descripcion}`).join("\n")}` : "",
+      a.montosYPlazos.length ? `MONTOS Y PLAZOS:\n${a.montosYPlazos.map((item) => `- ${item}`).join("\n")}` : "",
+      a.riesgosDetectados.length ? `RIESGOS DETECTADOS:\n${a.riesgosDetectados.map((item) => `- [${item.nivel}] ${item.clausula}: ${item.detalle}`).join("\n")}` : "",
+      a.normasAplicables.length ? `NORMAS MENCIONADAS (requieren verificación oficial):\n${a.normasAplicables.map((item) => `- ${item}`).join("\n")}` : "",
+      a.recomendaciones.length ? `ACTUACIONES Y RECOMENDACIONES:\n${a.recomendaciones.map((item) => `- ${item}`).join("\n")}` : "",
+      "INSTRUCCIÓN DE REDACCIÓN: utilizar estos datos como contexto documental. No agregar hechos, fechas, partes, pretensiones ni pruebas que no consten. Verificar toda norma y plazo en fuentes oficiales paraguayas. Señalar los datos procesales faltantes en lugar de inventarlos.",
+    ].filter(Boolean).join("\n\n");
+    onSendToDraft?.(context, `Borrador basado en ${a.titulo || doc.fileName}`);
+  };
+
   const handleSendToSemantic = (doc: SavedDocumentRecord) => {
     onIndexDocument({
       id: `idx-${doc.id}`,
@@ -615,6 +635,15 @@ export function DocumentsView({
                     subtitle={activeDoc.fileName}
                     content={buildReportExport(activeDoc)}
                   />
+                  {onSendToDraft && (
+                    <button
+                      type="button"
+                      onClick={() => handlePrepareDraft(activeDoc)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-white bg-[#162B4D] hover:bg-[#0F1F3A] rounded-md cursor-pointer"
+                    >
+                      Preparar escrito
+                    </button>
+                  )}
                   <span className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[#374151] border border-[#D1D5DB] rounded-md whitespace-nowrap shrink-0">
                     <Search className="w-3.5 h-3.5" />
                     {activeDoc.chunkCount ? `RAG activo · ${activeDoc.chunkCount} fragmentos` : "Sin índice RAG"}
