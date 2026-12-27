@@ -105,7 +105,6 @@ export function registerDraftWorkflowRoutes(
     const contentHash = hashContent(JSON.stringify({ title: input.title, docType: input.docType, city: input.city, content: input.content }));
     const ref = draftPath(actor.uid, draftId);
     const versionRef = ref.collection("versions").doc("server-v" + String(input.versionNumber).padStart(6, "0"));
-    const auditRef = ref.collection("workflowAudit").doc();
 
     try {
       await db().runTransaction(async (tx) => {
@@ -274,7 +273,7 @@ export function registerDraftWorkflowRoutes(
         };
         if (approved) {
           patch.approval = {
-            approvedAt: now,
+            approvedAt: new Date().toISOString(),
             approvedByUid: actor.uid,
             approvedByEmail: actor.email,
             approvedByName: actor.name || actor.email,
@@ -324,12 +323,26 @@ export function registerDraftWorkflowRoutes(
         ref.collection("workflowAudit").orderBy("createdAt", "asc").limit(1000).get(),
       ]);
       const serialize = (value: DocumentData) => {
-        const createdAt = value.createdAt?.toDate?.()?.toISOString?.() || null;
+        const createdAt = typeof value.createdAt === "string"
+          ? value.createdAt
+          : value.createdAt?.toDate?.()?.toISOString?.() || null;
         return { ...value, createdAt };
       };
+      const serverVersionNumbers = new Set(
+        versionsSnap.docs.filter((item) => item.id.startsWith("server-v")).map((item) => Number(item.get("versionNumber")))
+      );
+      const visibleVersions = versionsSnap.docs.filter(
+        (item) => item.id.startsWith("server-v") || !serverVersionNumbers.has(Number(item.get("versionNumber")))
+      );
+      const legacyAudit = Array.isArray(snap.get("auditTrail"))
+        ? (snap.get("auditTrail") as DocumentData[]).map((item, index) => ({ ...item, id: String(item.id || "legacy-" + index), source: "legacy_client" }))
+        : [];
+      const serverAudit = auditSnap.docs.map((item) => ({ id: item.id, ...serialize(item.data()), source: "server" }));
+      const auditById = new Map([...legacyAudit, ...serverAudit].map((item) => [item.id, item]));
+      const combinedAudit = [...auditById.values()].sort((a, b) => String(a.createdAt || "").localeCompare(String(b.createdAt || "")));
       res.json({
-        versions: versionsSnap.docs.map((item) => ({ id: item.id, ...serialize(item.data()) })),
-        auditTrail: auditSnap.docs.map((item) => ({ id: item.id, ...serialize(item.data()) })),
+        versions: visibleVersions.map((item) => ({ id: item.id, ...serialize(item.data()) })),
+        auditTrail: combinedAudit,
         reviewStatus: snap.get("reviewStatus") || "draft",
         versionNumber: Number(snap.get("versionNumber") || 0),
         reviewReason: String(snap.get("reviewReason") || ""),
@@ -377,7 +390,9 @@ export function registerDraftWorkflowRoutes(
       } as any);
       const allSources = extractSources(interaction);
       const sources = allSources.filter((source) => isOfficialParaguayLegalSource(source.url)).slice(0, 20);
-      const excludedSourceCount = allSources.length - sources.length;
+      const officialSources = allSources.filter((source) => isOfficialParaguayLegalSource(source.url));
+      const sources = officialSources.slice(0, 20);
+      const excludedSourceCount = allSources.length - officialSources.length;
       const sourceWarning = sources.length === 0
         ? "No se recuperaron citas de fuentes oficiales paraguayas. Los extremos normativos y jurisprudenciales deben cotejarse manualmente antes de aprobar."
         : (excludedSourceCount ? "Se excluyeron " + excludedSourceCount + " fuente(s) ajena(s) al directorio oficial admitido." : "");
