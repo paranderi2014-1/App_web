@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Check, Copy, Search, Trash2 } from "lucide-react";
-import type { CitationSource, LegalTrace, SavedDraft } from "../types.ts";
+import type { CitationSource, DraftAuditEvent, DraftVersion, LegalTrace, SavedDraft } from "../types.ts";
 import { authenticatedFetch } from "../utils/api.ts";
 import { formatShortDate } from "../utils/storage.ts";
 import { ConfirmDialog } from "./ConfirmDialog.tsx";
@@ -19,6 +19,8 @@ interface DraftsViewProps {
   hasMore?: boolean;
   isAuthenticated: boolean;
   onRequireSignIn?: () => void;
+  actor?: { uid: string; email: string; emailVerified: boolean };
+  onAuditEvent?: (action: string, details: string, draftId: string) => void;
 }
 
 const DOC_TYPES = [
@@ -54,6 +56,8 @@ export function DraftsView({
   hasMore,
   isAuthenticated,
   onRequireSignIn,
+  actor,
+  onAuditEvent,
 }: DraftsViewProps) {
   const [docType, setDocType] = useState(DOC_TYPES[0].id);
   const [title, setTitle] = useState(initialContent?.title ?? "");
@@ -78,6 +82,37 @@ export function DraftsView({
   const [deleteTarget, setDeleteTarget] = useState<SavedDraft | null>(null);
   const [lastTrace, setLastTrace] = useState<LegalTrace | null>(null);
   const [lastSources, setLastSources] = useState<CitationSource[]>([]);
+  const [approvalConfirmed, setApprovalConfirmed] = useState(false);
+  const activeDraft = drafts.find((draft) => draft.id === activeDraftId) ?? null;
+  const activeStatus = activeDraft?.reviewStatus ?? "draft";
+
+  const makeAuditEvent = (action: string, details: string): DraftAuditEvent => ({
+    id: "da-" + Date.now() + "-" + Math.random().toString(36).slice(2, 7),
+    action,
+    actorUid: actor?.uid || "local",
+    actorEmail: actor?.email || "",
+    details,
+    createdAt: new Date().toISOString(),
+  });
+
+  const makeVersion = (draft: Pick<SavedDraft, "title" | "docType" | "city" | "content">, versionNumber: number, changeSummary: string): DraftVersion => ({
+    id: "dv-" + Date.now() + "-" + versionNumber,
+    versionNumber,
+    title: draft.title,
+    docType: draft.docType,
+    city: draft.city,
+    content: draft.content,
+    createdAt: new Date().toISOString(),
+    createdByUid: actor?.uid || "local",
+    createdByEmail: actor?.email || "",
+    changeSummary,
+  });
+
+  const persistWorkflowChange = (updated: SavedDraft, action: string, details: string) => {
+    onChangeDrafts((prev) => prev.map((item) => item.id === updated.id ? updated : item));
+    onPersistDraft?.(updated);
+    onAuditEvent?.(action, details, updated.id);
+  };
 
   useEffect(() => {
     if (initialContent) {
@@ -142,13 +177,20 @@ export function DraftsView({
         content: data.draft,
         updatedAt: new Date().toISOString(),
         model: data.model,
+        versionNumber: 1,
+        versions: [],
+        reviewStatus: "draft",
+        auditTrail: [],
       };
+      newDraft.versions = [makeVersion(newDraft, 1, "Versión inicial generada con asistencia de IA.")];
+      newDraft.auditTrail = [makeAuditEvent("draft.created", "Se generó el borrador inicial.")];
       onChangeDrafts((prev) => [newDraft, ...prev]);
       onPersistDraft?.(newDraft);
       setActiveDraftId(newDraft.id);
       setEditorText(data.draft);
       setLastTrace(data.legalTrace ?? null);
       setLastSources(Array.isArray(data.sources) ? data.sources : []);
+      setApprovalConfirmed(false);
       setPreviewMode("preview");
     } catch (err: any) {
       setError(err?.message || "Error al redactar el documento.");
@@ -161,17 +203,29 @@ export function DraftsView({
     if (!editorText.trim()) return;
     if (activeDraftId) {
       const existing = drafts.find((d) => d.id === activeDraftId);
+      const nextTitle = title.trim() || existing?.title || "Borrador sin título";
+      const contentChanged = !existing || existing.content !== editorText || existing.title !== nextTitle;
+      const nextVersion = (existing?.versionNumber || existing?.versions?.length || 0) + (contentChanged ? 1 : 0);
+      const audit = makeAuditEvent(contentChanged ? "draft.version_created" : "draft.saved", contentChanged ? "Se guardó una nueva versión del escrito." : "Se guardaron los metadatos del escrito.");
       const updatedDraft: SavedDraft = {
+        ...(existing || {} as SavedDraft),
         id: activeDraftId,
-        title: title.trim() || existing?.title || "Borrador sin título",
+        title: nextTitle,
         docType: existing?.docType || docType,
         city: existing?.city || city,
         content: editorText,
         updatedAt: new Date().toISOString(),
         model: existing?.model,
+        versionNumber: nextVersion,
+        versions: contentChanged ? [...(existing?.versions || []), makeVersion({ title: nextTitle, docType: existing?.docType || docType, city: existing?.city || city, content: editorText }, nextVersion, "Edición manual del profesional.")].slice(-8) : (existing?.versions || []),
+        reviewStatus: contentChanged ? "draft" : (existing?.reviewStatus || "draft"),
+        approval: contentChanged ? undefined : existing?.approval,
+        auditTrail: [...(existing?.auditTrail || []), audit].slice(-40),
       };
       onChangeDrafts((prev) => prev.map((d) => (d.id === activeDraftId ? updatedDraft : d)));
       onPersistDraft?.(updatedDraft);
+      onAuditEvent?.(audit.action, audit.details, updatedDraft.id);
+      setApprovalConfirmed(false);
     } else {
       const newDraft: SavedDraft = {
         id: `dr-${Date.now()}`,
@@ -180,10 +234,17 @@ export function DraftsView({
         city,
         content: editorText,
         updatedAt: new Date().toISOString(),
+        versionNumber: 1,
+        versions: [],
+        reviewStatus: "draft",
+        auditTrail: [],
       };
+      newDraft.versions = [makeVersion(newDraft, 1, "Versión inicial guardada.")];
+      newDraft.auditTrail = [makeAuditEvent("draft.created", "Se creó un escrito manualmente.")];
       onChangeDrafts((prev) => [newDraft, ...prev]);
       onPersistDraft?.(newDraft);
       setActiveDraftId(newDraft.id);
+      onAuditEvent?.("draft.created", "Se creó un escrito manualmente.", newDraft.id);
     }
   };
 
@@ -198,6 +259,39 @@ export function DraftsView({
       setTitle("");
     }
     setDeleteTarget(null);
+  };
+
+
+  const handleSubmitForApproval = () => {
+    if (!activeDraft || !editorText.trim()) return;
+    const audit = makeAuditEvent("draft.submitted_for_approval", "El escrito fue remitido a revisión y aprobación profesional.");
+    persistWorkflowChange({ ...activeDraft, content: editorText, reviewStatus: "pending_approval", approval: undefined, auditTrail: [...(activeDraft.auditTrail || []), audit].slice(-40), updatedAt: new Date().toISOString() }, audit.action, audit.details);
+  };
+
+  const handleApprove = () => {
+    if (!activeDraft || !actor?.uid || !actor.emailVerified || !approvalConfirmed) return;
+    const declaration = "Declaro que revisé integralmente el contenido, los hechos, la prueba, las citas normativas y jurisprudenciales, la competencia, la pretensión y el petitorio; asumo la responsabilidad profesional por esta versión.";
+    const audit = makeAuditEvent("draft.professionally_approved", "Aprobación profesional de la versión " + (activeDraft.versionNumber || 1) + ".");
+    persistWorkflowChange({ ...activeDraft, content: editorText, reviewStatus: "approved", approval: { approvedAt: new Date().toISOString(), approvedByUid: actor.uid, approvedByEmail: actor.email, declaration, versionNumber: activeDraft.versionNumber || 1 }, auditTrail: [...(activeDraft.auditTrail || []), audit].slice(-40), updatedAt: new Date().toISOString() }, audit.action, audit.details);
+    setApprovalConfirmed(false);
+  };
+
+  const handleRequestChanges = () => {
+    if (!activeDraft) return;
+    const audit = makeAuditEvent("draft.changes_requested", "Se solicitaron modificaciones antes de aprobar el escrito.");
+    persistWorkflowChange({ ...activeDraft, reviewStatus: "changes_requested", approval: undefined, auditTrail: [...(activeDraft.auditTrail || []), audit].slice(-40), updatedAt: new Date().toISOString() }, audit.action, audit.details);
+  };
+
+  const handleRestoreVersion = (version: DraftVersion) => {
+    if (!activeDraft) return;
+    const nextNumber = (activeDraft.versionNumber || 0) + 1;
+    const restored = { title: version.title, docType: version.docType, city: version.city, content: version.content };
+    const audit = makeAuditEvent("draft.version_restored", "Se restauró la versión " + version.versionNumber + "; se creó la versión " + nextNumber + ".");
+    const updated: SavedDraft = { ...activeDraft, ...restored, versionNumber: nextNumber, versions: [...(activeDraft.versions || []), makeVersion(restored, nextNumber, "Restauración de la versión " + version.versionNumber + ".")].slice(-8), reviewStatus: "draft", approval: undefined, auditTrail: [...(activeDraft.auditTrail || []), audit].slice(-40), updatedAt: new Date().toISOString() };
+    setTitle(restored.title);
+    setEditorText(restored.content);
+    persistWorkflowChange(updated, audit.action, audit.details);
+    setApprovalConfirmed(false);
   };
 
   const handleCopy = async () => {
@@ -374,6 +468,7 @@ export function DraftsView({
                       setActiveDraftId(d.id);
                       setTitle(d.title);
                       setEditorText(d.content);
+                      setApprovalConfirmed(false);
                       setPreviewMode("preview");
                     }}
                     className={`group px-4 py-2.5 flex items-center justify-between gap-2 cursor-pointer ${
@@ -460,6 +555,54 @@ export function DraftsView({
             </div>
           </div>
 
+
+          {activeDraft && (
+            <div className="no-print border-b border-[#E5E7EB] bg-[#F9FAFB] px-5 py-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <p className="text-xs font-semibold text-[#111827]">Control profesional del escrito</p>
+                  <p className="text-[11px] text-[#6B7280]">Versión {activeDraft.versionNumber || 1} · {activeDraft.versions?.length || 0} versiones conservadas</p>
+                </div>
+                <span className="text-[11px] font-semibold px-2.5 py-1 rounded-full border border-[#D1D5DB] bg-white text-[#374151]">
+                  {activeStatus === "approved" ? "Aprobado profesionalmente" : activeStatus === "pending_approval" ? "Pendiente de aprobación" : activeStatus === "changes_requested" ? "Requiere modificaciones" : "Borrador en edición"}
+                </span>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <button type="button" onClick={handleSubmitForApproval} disabled={!editorText.trim() || activeStatus === "approved"} className="px-3 py-1.5 text-xs border border-[#D1D5DB] bg-white rounded-md disabled:opacity-50">Remitir a aprobación</button>
+                <button type="button" onClick={handleRequestChanges} disabled={!actor?.uid || activeStatus === "draft"} className="px-3 py-1.5 text-xs border border-[#D1D5DB] bg-white rounded-md disabled:opacity-50">Solicitar modificaciones</button>
+              </div>
+              {activeStatus !== "approved" && (
+                <div className="space-y-2 border-t border-[#E5E7EB] pt-3">
+                  <label className="flex items-start gap-2 text-[11px] leading-relaxed text-[#374151]">
+                    <input type="checkbox" checked={approvalConfirmed} onChange={(e) => setApprovalConfirmed(e.target.checked)} className="mt-0.5" />
+                    Declaro que revisé integralmente esta versión y asumo la responsabilidad profesional por su contenido, hechos, pruebas, citas y petitorio.
+                  </label>
+                  <button type="button" onClick={handleApprove} disabled={!actor?.uid || !actor.emailVerified || !approvalConfirmed || !editorText.trim()} className="px-3 py-1.5 text-xs font-semibold text-white bg-[#162B4D] rounded-md disabled:opacity-40">Aprobar versión actual</button>
+                  {!actor?.emailVerified && <p className="text-[10px] text-[#6B7280]">La aprobación requiere una sesión autenticada con correo verificado.</p>}
+                </div>
+              )}
+              {activeDraft.approval && <p className="text-[11px] text-[#374151]">Aprobado por {activeDraft.approval.approvedByEmail || "usuario autenticado"} · {formatShortDate(activeDraft.approval.approvedAt)} · versión {activeDraft.approval.versionNumber}</p>}
+              {(activeDraft.versions?.length || 0) > 0 && (
+                <details className="border-t border-[#E5E7EB] pt-3">
+                  <summary className="cursor-pointer text-xs font-medium text-[#374151]">Historial de versiones ({activeDraft.versions?.length || 0})</summary>
+                  <div className="mt-2 space-y-2 max-h-48 overflow-y-auto">
+                    {[...(activeDraft.versions || [])].reverse().map((version) => (
+                      <div key={version.id} className="flex items-center justify-between gap-3 border border-[#E5E7EB] bg-white rounded-md px-3 py-2">
+                        <div className="min-w-0"><p className="text-xs font-medium">Versión {version.versionNumber} · {version.changeSummary}</p><p className="text-[10px] text-[#6B7280]">{formatShortDate(version.createdAt)} · {version.createdByEmail || "Sesión local"}</p></div>
+                        {version.versionNumber !== (activeDraft.versionNumber || 1) && <button type="button" onClick={() => handleRestoreVersion(version)} className="shrink-0 text-[11px] text-[#245B9E] underline">Restaurar</button>}
+                      </div>
+                    ))}
+                  </div>
+                </details>
+              )}
+              {(activeDraft.auditTrail?.length || 0) > 0 && (
+                <details className="border-t border-[#E5E7EB] pt-3">
+                  <summary className="cursor-pointer text-xs font-medium text-[#374151]">Auditoría del escrito ({activeDraft.auditTrail?.length || 0})</summary>
+                  <ol className="mt-2 space-y-1 max-h-40 overflow-y-auto">{[...(activeDraft.auditTrail || [])].reverse().map((event) => <li key={event.id} className="text-[10px] text-[#4B5563]">{formatShortDate(event.createdAt)} · {event.action} · {event.actorEmail || "Sesión local"} — {event.details}</li>)}</ol>
+                </details>
+              )}
+            </div>
+          )}
           <div className="flex-1 p-6 lg:p-8 overflow-y-auto">
             {!editorText ? (
               <p className="text-sm text-[#6B7280] py-16 text-center">
