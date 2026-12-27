@@ -290,7 +290,7 @@ export interface DocumentChunkRecord {
   orgId?: string;
 }
 
-export type DraftReviewStatus = "draft" | "pending_approval" | "approved" | "changes_requested";
+export type DraftReviewStatus = "draft" | "pending_approval" | "approved" | "changes_requested" | "rejected";
 
 export interface DraftVersion {
   id: string;
@@ -303,6 +303,7 @@ export interface DraftVersion {
   createdByUid: string;
   createdByEmail: string;
   changeSummary: string;
+  contentHash?: string;
 }
 
 export interface DraftAuditEvent {
@@ -322,6 +323,19 @@ export interface DraftApproval {
   professionalRegistration: string;
   declaration: string;
   versionNumber: number;
+  registrationVerification?: "declarada_no_verificada" | "verificada";
+  actorRole?: string;
+}
+
+export interface DraftLegalAudit {
+  id: string;
+  versionNumber: number;
+  contentHash: string;
+  report: string;
+  sources: CitationSource[];
+  sourceWarning?: string;
+  policyVersion: string;
+  consultedAt: string;
 }
 
 export interface SavedDraft {
@@ -342,6 +356,8 @@ export interface SavedDraft {
   legalTrace?: LegalTrace;
   sources?: CitationSource[];
   sourceWarning?: string;
+  reviewReason?: string;
+  latestAudit?: DraftLegalAudit;
 }
 
 export interface CustomSemanticDoc {
