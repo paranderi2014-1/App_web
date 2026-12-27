@@ -372,6 +372,7 @@ export default function App() {
         });
         const result = await response.json();
         if (!response.ok) throw new Error(result.error || "No se pudo sincronizar el flujo del escrito.");
+        setDrafts((prev) => prev.map((item) => item.id === draft.id ? { ...item, contentHash: result.contentHash, versionNumber: result.versionNumber } : item));
         return;
       }
       case "draft_delete": {
@@ -1296,6 +1297,7 @@ export default function App() {
                             });
                             const result = await response.json();
                             if (!response.ok) throw new Error(result.error || "No se pudo guardar el flujo del escrito.");
+                            setDrafts((prev) => prev.map((item) => item.id === dr.id ? { ...item, contentHash: result.contentHash, versionNumber: result.versionNumber } : item));
                           },
                           {
                             action: "draft.save",
