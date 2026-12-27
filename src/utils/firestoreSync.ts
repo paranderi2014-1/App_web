@@ -691,7 +691,7 @@ export async function saveUserDocument(
       ...(record.extractionStatus ? { extractionStatus: record.extractionStatus } : {}),
       ...(record.caseMetadata ? {
         caseMetadata: {
-          caseNumber: clampStr(record.caseMetadata.caseNumber, 120),
+          caseNumber: clampStr(record.caseMetadata.caseNumber.trim(), 120),
           jurisdiction: clampStr(record.caseMetadata.jurisdiction, 80),
           court: clampStr(record.caseMetadata.court, 200),
           district: clampStr(record.caseMetadata.district, 120),
