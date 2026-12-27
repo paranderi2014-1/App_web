@@ -337,6 +337,8 @@ export interface DraftLegalAudit {
   sources: CitationSource[];
   sourceWarning?: string;
   legalTrace?: LegalTrace;
+  auditMethod?: "ai_assisted";
+  model?: string;
   policyVersion: string;
   consultedAt: string;
 }
