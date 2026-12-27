@@ -858,7 +858,7 @@ app.post(
         if (Array.isArray(rawChunks)) {
           documentChunks = rawChunks.slice(0, 30).filter((item: any) =>
             item && typeof item.text === "string" && item.text.length > 0 && item.text.length <= 6000 &&
-            typeof item.location === "string" && Array.isArray(item.embedding) && item.embedding.length === 256 &&
+            typeof item.location === "string" && Array.isArray(item.embedding) && item.embedding.length === 768 &&
             item.embedding.every((value: unknown) => typeof value === "number" && Number.isFinite(value))
           ).map((item: any, index: number) => ({
             id: typeof item.id === "string" ? item.id.slice(0, 80) : "chunk-" + index,
