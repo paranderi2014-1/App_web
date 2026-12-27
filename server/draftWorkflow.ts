@@ -105,6 +105,7 @@ export function registerDraftWorkflowRoutes(
     const contentHash = hashContent(JSON.stringify({ title: input.title, docType: input.docType, city: input.city, content: input.content }));
     const ref = draftPath(actor.uid, draftId);
     const versionRef = ref.collection("versions").doc("server-v" + String(input.versionNumber).padStart(6, "0"));
+    const auditRef = ref.collection("workflowAudit").doc();
 
     try {
       await db().runTransaction(async (tx) => {
