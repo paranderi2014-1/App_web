@@ -127,7 +127,7 @@ const upload = multer({
     fileSize: 20 * 1024 * 1024,
     files: 1,
     fields: 10,
-    fieldSize: 512 * 1024,
+    fieldSize: 2 * 1024 * 1024,
   },
 });
 
@@ -917,11 +917,11 @@ app.post(
       typeof req.body?.documentContext === "string" ? req.body.documentContext.trim().slice(0, 12000) : "";
     let documentChunks: IndexedDocumentChunk[] = [];
     let retrievedEvidence: Array<{ reference: string; chunkIndex: number; location: string; score: number; excerpt: string }> = [];
-    if (typeof req.body?.documentChunks === "string" && req.body.documentChunks.length <= 520000) {
+    if (typeof req.body?.documentChunks === "string" && req.body.documentChunks.length <= 1900000) {
       try {
         const rawChunks = JSON.parse(req.body.documentChunks);
         if (Array.isArray(rawChunks)) {
-          documentChunks = rawChunks.slice(0, 30).filter((item: any) =>
+          documentChunks = rawChunks.slice(0, 240).filter((item: any) =>
             item && typeof item.text === "string" && item.text.length > 0 && item.text.length <= 6000 &&
             typeof item.location === "string" && Array.isArray(item.embedding) && item.embedding.length === 768 &&
             item.embedding.every((value: unknown) => typeof value === "number" && Number.isFinite(value))
