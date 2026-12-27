@@ -1,0 +1,368 @@
+import { createHash } from "node:crypto";
+import { getApp } from "firebase-admin/app";
+import { FieldValue, getFirestore } from "firebase-admin/firestore";
+import type { Express, Request, RequestHandler, Response } from "express";
+import { z } from "zod";
+import type { AuthenticatedUser } from "./auth.ts";
+import { getFirestoreDatabaseId } from "./auth.ts";
+
+const DraftSaveSchema = z.object({
+  title: z.string().trim().min(1).max(200),
+  docType: z.string().trim().min(1).max(200),
+  city: z.string().trim().min(1).max(120),
+  content: z.string().min(1).max(50000),
+  versionNumber: z.number().int().min(1).max(9999),
+  changeSummary: z.string().trim().max(500).optional().default("Edición del escrito."),
+  model: z.string().max(80).optional(),
+  legalTrace: z.record(z.string(), z.unknown()).optional(),
+  sources: z.array(z.record(z.string(), z.unknown())).max(10).optional(),
+  sourceWarning: z.string().max(1000).optional(),
+});
+
+const DecisionSchema = z.object({
+  decision: z.enum(["approved", "changes_requested", "rejected"]),
+  versionNumber: z.number().int().min(1).max(9999),
+  reason: z.string().trim().max(4000).optional().default(""),
+  professionalRegistration: z.string().trim().max(80).optional().default(""),
+  declaration: z.string().trim().max(2000).optional().default(""),
+});
+
+const ID_PATTERN = /^[A-Za-z0-9_-]{3,128}$/;
+const APPROVER_ROLES = new Set(["owner", "admin", "abogado"]);
+const db = () => getFirestore(getApp(), getFirestoreDatabaseId());
+
+function actorOf(req: Request): AuthenticatedUser | null {
+  return req.authUser ?? null;
+}
+
+function draftPath(uid: string, draftId: string) {
+  return db().doc(`users/${uid}/drafts/${draftId}`);
+}
+
+function hashContent(content: string): string {
+  return createHash("sha256").update(content, "utf8").digest("hex");
+}
+
+function fail(res: Response, status: number, code: string, error: string) {
+  res.status(status).json({ code, error });
+}
+
+function appendAudit(
+  tx: FirebaseFirestore.Transaction,
+  draftRef: FirebaseFirestore.DocumentReference,
+  actor: AuthenticatedUser,
+  action: string,
+  details: string,
+  versionNumber?: number,
+  reason?: string
+) {
+  const ref = draftRef.collection("workflowAudit").doc();
+  tx.create(ref, {
+    action,
+    details: details.slice(0, 1000),
+    ...(reason ? { reason: reason.slice(0, 4000) } : {}),
+    ...(versionNumber ? { versionNumber } : {}),
+    actorUid: actor.uid,
+    actorEmail: actor.email,
+    actorName: actor.name || actor.email,
+    actorRole: actor.orgRole,
+    createdAt: FieldValue.serverTimestamp(),
+  });
+}
+
+function requireOwnedDraft(
+  actor: AuthenticatedUser,
+  data: FirebaseFirestore.DocumentData | undefined
+): boolean {
+  return Boolean(data && data.ownerId === actor.uid && data.orgId === actor.orgId);
+}
+
+export function registerDraftWorkflowRoutes(
+  app: Express,
+  requireAuth: RequestHandler,
+  standardRateLimit: RequestHandler,
+  heavyRateLimit: RequestHandler
+): void {
+  app.post("/api/drafts/:draftId/workflow/save", requireAuth, standardRateLimit, async (req, res) => {
+    const actor = actorOf(req);
+    const draftId = String(req.params.draftId || "");
+    if (!actor || !ID_PATTERN.test(draftId)) {
+      fail(res, 400, "DRAFT_ID_INVALID", "El identificador del escrito no es válido.");
+      return;
+    }
+    const parsed = DraftSaveSchema.safeParse(req.body);
+    if (!parsed.success) {
+      fail(res, 400, "DRAFT_VALIDATION_ERROR", parsed.error.issues[0]?.message || "Los datos del escrito no son válidos.");
+      return;
+    }
+
+    const input = parsed.data;
+    const contentHash = hashContent(input.content);
+    const ref = draftPath(actor.uid, draftId);
+    const versionRef = ref.collection("versions").doc(String(input.versionNumber).padStart(6, "0"));
+    const auditRef = ref.collection("workflowAudit").doc();
+
+    try {
+      await db().runTransaction(async (tx) => {
+        const [draftSnap, versionSnap] = await Promise.all([tx.get(ref), tx.get(versionRef)]);
+        const existing = draftSnap.exists ? draftSnap.data() : undefined;
+        if (existing && !requireOwnedDraft(actor, existing)) {
+          throw Object.assign(new Error("No tienes acceso a este escrito."), { status: 403, code: "DRAFT_FORBIDDEN" });
+        }
+
+        const currentVersion = Number(existing?.versionNumber || 0);
+        const currentHash = String(existing?.contentHash || "");
+        const contentChanged = !existing || currentHash !== contentHash;
+        if (contentChanged && existing && input.versionNumber <= currentVersion) {
+          throw Object.assign(new Error("El contenido cambió, pero el número de versión no avanzó. Guarda una nueva versión."), { status: 409, code: "VERSION_INCREMENT_REQUIRED" });
+        }
+        if (versionSnap.exists && String(versionSnap.get("contentHash") || "") !== contentHash) {
+          throw Object.assign(new Error("Ya existe otra versión con ese número. Actualiza el historial antes de continuar."), { status: 409, code: "VERSION_CONFLICT" });
+        }
+
+        const now = FieldValue.serverTimestamp();
+        if (!versionSnap.exists) {
+          tx.create(versionRef, {
+            versionNumber: input.versionNumber,
+            title: input.title,
+            docType: input.docType,
+            city: input.city,
+            content: input.content,
+            contentHash,
+            changeSummary: input.changeSummary,
+            createdByUid: actor.uid,
+            createdByEmail: actor.email,
+            createdByName: actor.name || actor.email,
+            createdAt: now,
+          });
+        }
+
+        const nextStatus = contentChanged ? "draft" : String(existing?.reviewStatus || "draft");
+        const parent: Record<string, unknown> = {
+          ownerId: actor.uid,
+          orgId: actor.orgId,
+          title: input.title,
+          docType: input.docType,
+          city: input.city,
+          content: input.content,
+          versionNumber: input.versionNumber,
+          contentHash,
+          reviewStatus: nextStatus,
+          updatedAt: now,
+          ...(draftSnap.exists ? {} : { createdAt: now }),
+        };
+        if (input.model) parent.model = input.model;
+        if (input.legalTrace) parent.legalTrace = input.legalTrace;
+        if (input.sources) parent.sources = input.sources;
+        if (input.sourceWarning !== undefined) parent.sourceWarning = input.sourceWarning;
+        if (contentChanged && existing?.approval) parent.approval = FieldValue.delete();
+        tx.set(ref, parent, { merge: true });
+
+        tx.create(auditRef, {
+          action: contentChanged ? (existing ? "draft.version_created" : "draft.created") : "draft.saved",
+          details: contentChanged ? input.changeSummary : "Se guardaron metadatos sin alterar el contenido de la versión.",
+          versionNumber: input.versionNumber,
+          contentHash,
+          actorUid: actor.uid,
+          actorEmail: actor.email,
+          actorName: actor.name || actor.email,
+          actorRole: actor.orgRole,
+          createdAt: now,
+        });
+      });
+      res.json({ ok: true, draftId, versionNumber: input.versionNumber, contentHash });
+    } catch (error) {
+      const err = error as Error & { status?: number; code?: string };
+      fail(res, err.status || 503, err.code || "DRAFT_WORKFLOW_STORAGE_ERROR", err.message || "No se pudo guardar el flujo del escrito.");
+    }
+  });
+
+  app.post("/api/drafts/:draftId/workflow/submit", requireAuth, standardRateLimit, async (req, res) => {
+    const actor = actorOf(req);
+    const draftId = String(req.params.draftId || "");
+    const versionNumber = Number(req.body?.versionNumber);
+    if (!actor || !ID_PATTERN.test(draftId) || !Number.isInteger(versionNumber) || versionNumber < 1) {
+      fail(res, 400, "SUBMISSION_INVALID", "La solicitud de revisión no contiene un identificador o versión válida.");
+      return;
+    }
+    const ref = draftPath(actor.uid, draftId);
+    try {
+      await db().runTransaction(async (tx) => {
+        const snap = await tx.get(ref);
+        if (!requireOwnedDraft(actor, snap.data())) {
+          throw Object.assign(new Error("No tienes acceso a este escrito."), { status: 403, code: "DRAFT_FORBIDDEN" });
+        }
+        if (Number(snap.get("versionNumber")) !== versionNumber) {
+          throw Object.assign(new Error("La versión cambió. Guarda y vuelve a remitir el escrito."), { status: 409, code: "DRAFT_VERSION_STALE" });
+        }
+        const versionRef = ref.collection("versions").doc(String(versionNumber).padStart(6, "0"));
+        const versionSnap = await tx.get(versionRef);
+        if (!versionSnap.exists || versionSnap.get("contentHash") !== snap.get("contentHash")) {
+          throw Object.assign(new Error("No existe una versión íntegra para remitir a aprobación."), { status: 409, code: "DRAFT_VERSION_MISSING" });
+        }
+        tx.update(ref, {
+          reviewStatus: "pending_approval",
+          submittedVersionNumber: versionNumber,
+          approval: FieldValue.delete(),
+          updatedAt: FieldValue.serverTimestamp(),
+        });
+        appendAudit(tx, ref, actor, "draft.submitted_for_approval", "El escrito fue remitido para revisión profesional.", versionNumber);
+      });
+      res.json({ ok: true, reviewStatus: "pending_approval", versionNumber });
+    } catch (error) {
+      const err = error as Error & { status?: number; code?: string };
+      fail(res, err.status || 503, err.code || "DRAFT_SUBMISSION_ERROR", err.message || "No se pudo remitir el escrito.");
+    }
+  });
+
+  app.post("/api/drafts/:draftId/workflow/decision", requireAuth, standardRateLimit, async (req, res) => {
+    const actor = actorOf(req);
+    const draftId = String(req.params.draftId || "");
+    const parsed = DecisionSchema.safeParse(req.body);
+    if (!actor || !ID_PATTERN.test(draftId) || !parsed.success) {
+      fail(res, 400, "REVIEW_DECISION_INVALID", "La decisión profesional no contiene datos válidos.");
+      return;
+    }
+    if (!APPROVER_ROLES.has(actor.orgRole)) {
+      fail(res, 403, "REVIEWER_ROLE_REQUIRED", "Solo el titular, administrador o abogado habilitado por el estudio puede resolver la revisión.");
+      return;
+    }
+    const decision = parsed.data;
+    if (decision.decision === "approved" && (!decision.professionalRegistration || !decision.declaration)) {
+      fail(res, 400, "PROFESSIONAL_DECLARATION_REQUIRED", "La aprobación exige matrícula declarada y aceptación expresa de responsabilidad profesional.");
+      return;
+    }
+    if (decision.decision !== "approved" && decision.reason.length < 10) {
+      fail(res, 400, "REVIEW_REASON_REQUIRED", "Indica un motivo concreto de al menos 10 caracteres.");
+      return;
+    }
+
+    const ref = draftPath(actor.uid, draftId);
+    try {
+      await db().runTransaction(async (tx) => {
+        const snap = await tx.get(ref);
+        if (!requireOwnedDraft(actor, snap.data())) {
+          throw Object.assign(new Error("No tienes acceso a este escrito."), { status: 403, code: "DRAFT_FORBIDDEN" });
+        }
+        if (snap.get("reviewStatus") !== "pending_approval" || Number(snap.get("submittedVersionNumber")) !== decision.versionNumber || Number(snap.get("versionNumber")) !== decision.versionNumber) {
+          throw Object.assign(new Error("La versión remitida ya no está pendiente o fue modificada. Debe remitirse nuevamente."), { status: 409, code: "REVIEW_VERSION_MISMATCH" });
+        }
+        const versionRef = ref.collection("versions").doc(String(decision.versionNumber).padStart(6, "0"));
+        const versionSnap = await tx.get(versionRef);
+        if (!versionSnap.exists || versionSnap.get("contentHash") !== snap.get("contentHash")) {
+          throw Object.assign(new Error("La versión a resolver no coincide con el historial íntegro."), { status: 409, code: "REVIEW_VERSION_INTEGRITY_ERROR" });
+        }
+
+        const approved = decision.decision === "approved";
+        const now = FieldValue.serverTimestamp();
+        const patch: Record<string, unknown> = {
+          reviewStatus: decision.decision,
+          updatedAt: now,
+          reviewReason: decision.reason || "",
+          resolvedVersionNumber: decision.versionNumber,
+        };
+        if (approved) {
+          patch.approval = {
+            approvedAt: now,
+            approvedByUid: actor.uid,
+            approvedByEmail: actor.email,
+            approvedByName: actor.name || actor.email,
+            professionalRegistration: decision.professionalRegistration,
+            registrationVerification: "declarada_no_verificada",
+            declaration: decision.declaration,
+            versionNumber: decision.versionNumber,
+            actorRole: actor.orgRole,
+          };
+        } else {
+          patch.approval = FieldValue.delete();
+        }
+        tx.update(ref, patch);
+        appendAudit(
+          tx,
+          ref,
+          actor,
+          decision.decision === "approved" ? "draft.approved" : decision.decision === "rejected" ? "draft.rejected" : "draft.changes_requested",
+          approved ? "Aprobación profesional declarada para la versión remitida." : decision.reason,
+          decision.versionNumber,
+          decision.reason || undefined
+        );
+      });
+      res.json({ ok: true, reviewStatus: decision.decision, versionNumber: decision.versionNumber });
+    } catch (error) {
+      const err = error as Error & { status?: number; code?: string };
+      fail(res, err.status || 503, err.code || "REVIEW_DECISION_ERROR", err.message || "No se pudo registrar la decisión profesional.");
+    }
+  });
+
+  app.get("/api/drafts/:draftId/workflow/history", requireAuth, standardRateLimit, async (req, res) => {
+    const actor = actorOf(req);
+    const draftId = String(req.params.draftId || "");
+    if (!actor || !ID_PATTERN.test(draftId)) {
+      fail(res, 400, "DRAFT_ID_INVALID", "El identificador del escrito no es válido.");
+      return;
+    }
+    try {
+      const ref = draftPath(actor.uid, draftId);
+      const snap = await ref.get();
+      if (!requireOwnedDraft(actor, snap.data())) {
+        fail(res, 404, "DRAFT_NOT_FOUND", "No se encontró el escrito solicitado.");
+        return;
+      }
+      const [versionsSnap, auditSnap] = await Promise.all([
+        ref.collection("versions").orderBy("versionNumber", "asc").limit(500).get(),
+        ref.collection("workflowAudit").orderBy("createdAt", "asc").limit(1000).get(),
+      ]);
+      const serialize = (value: FirebaseFirestore.DocumentData) => {
+        const createdAt = value.createdAt?.toDate?.()?.toISOString?.() || null;
+        return { ...value, createdAt };
+      };
+      res.json({
+        versions: versionsSnap.docs.map((item) => ({ id: item.id, ...serialize(item.data()) })),
+        auditTrail: auditSnap.docs.map((item) => ({ id: item.id, ...serialize(item.data()) })),
+        reviewStatus: snap.get("reviewStatus") || "draft",
+        versionNumber: Number(snap.get("versionNumber") || 0),
+        reviewReason: String(snap.get("reviewReason") || ""),
+        approval: snap.get("approval") || null,
+      });
+    } catch (error) {
+      const err = error as Error & { message?: string };
+      fail(res, 503, "DRAFT_HISTORY_UNAVAILABLE", err.message || "No se pudo recuperar el historial del escrito.");
+    }
+  });
+
+  app.post("/api/drafts/:draftId/workflow/audit", requireAuth, heavyRateLimit, async (req, res) => {
+    const actor = actorOf(req);
+    const draftId = String(req.params.draftId || "");
+    if (!actor || !ID_PATTERN.test(draftId)) {
+      fail(res, 400, "DRAFT_ID_INVALID", "El identificador del escrito no es válido.");
+      return;
+    }
+    const ref = draftPath(actor.uid, draftId);
+    try {
+      const snap = await ref.get();
+      if (!requireOwnedDraft(actor, snap.data())) {
+        fail(res, 404, "DRAFT_NOT_FOUND", "No se encontró el escrito solicitado.");
+        return;
+      }
+      const [versionsSnap, auditSnap] = await Promise.all([
+        ref.collection("versions").orderBy("versionNumber", "asc").limit(500).get(),
+        ref.collection("workflowAudit").orderBy("createdAt", "asc").limit(1000).get(),
+      ]);
+      const serialize = (value: FirebaseFirestore.DocumentData) => ({
+        ...value,
+        createdAt: value.createdAt?.toDate?.()?.toISOString?.() || null,
+      });
+      res.json({
+        versions: versionsSnap.docs.map((item) => ({ id: item.id, ...serialize(item.data()) })),
+        auditTrail: auditSnap.docs.map((item) => ({ id: item.id, ...serialize(item.data()) })),
+        reviewStatus: snap.get("reviewStatus") || "draft",
+        versionNumber: Number(snap.get("versionNumber") || 0),
+        reviewReason: String(snap.get("reviewReason") || ""),
+        approval: snap.get("approval") || null,
+      });
+    } catch (error) {
+      const err = error as Error & { message?: string };
+      fail(res, 503, "DRAFT_HISTORY_UNAVAILABLE", err.message || "No se pudo recuperar el historial del escrito.");
+    }
+  });
+}
