@@ -6,7 +6,9 @@ export type OfficialSourceCategory =
   | "poder_judicial"
   | "gestion_csj"
   | "jurisprudencia"
-  | "ingresos_judiciales";
+  | "ingresos_judiciales"
+  | "electoral" | "tributario" | "contrataciones" | "laboral" | "niñez" | "mujer"
+  | "ministerio_publico" | "defensa_publica" | "organos_extrajudiciales" | "administracion_publica";
 
 export interface OfficialParaguaySourceInfo {
   id: string;
@@ -108,7 +110,19 @@ export const OFFICIAL_PARAGUAY_SOURCE_CATALOG: readonly OfficialParaguaySourceIn
     fallbackOrder: 8,
     capabilities: ["tasas_judiciales", "ingresos_judiciales", "liquidaciones_web"],
     description: "Sistema oficial de ingresos judiciales, tasas y liquidaciones electrónicas de la CSJ.",
-  },
+  },,
+  {id:"tsje",label:"TSJE — Tribunal Superior de Justicia Electoral",url:"https://www.tsje.gov.py/",host:"tsje.gov.py",category:"electoral",hierarchy:"primaria",fallbackOrder:9,capabilities:["justicia_electoral","elecciones","resoluciones","reglamentos_electorales"],description:"Fuente institucional para resoluciones y reglamentos electorales; contrastar las leyes en BACN y Gaceta Oficial."},
+  {id:"dnit",label:"DNIT — Dirección Nacional de Ingresos Tributarios",url:"https://www.dnit.gov.py/",host:"dnit.gov.py",category:"tributario",hierarchy:"primaria",fallbackOrder:10,capabilities:["resoluciones_generales","tributario","aduanas","criterios_administrativos"],description:"Fuente institucional para resoluciones y criterios tributarios y aduaneros; las leyes se verifican en BACN y Gaceta Oficial."},
+  {id:"dncp",label:"DNCP — Dirección Nacional de Contrataciones Públicas",url:"https://www.contrataciones.gov.py/",host:"contrataciones.gov.py",category:"contrataciones",hierarchy:"primaria",fallbackOrder:11,capabilities:["contratacion_publica","resoluciones","dictamenes","procedimientos"],description:"Fuente institucional para regulación, resoluciones y procedimientos de contratación pública."},
+  {id:"mtess",label:"MTESS — Ministerio de Trabajo, Empleo y Seguridad Social",url:"https://www.mtess.gov.py/",host:"mtess.gov.py",category:"laboral",hierarchy:"primaria",fallbackOrder:12,capabilities:["resoluciones_laborales","salario_minimo","reglamentacion"],description:"Fuente institucional para resoluciones y reglamentación laboral y de seguridad social."},
+  {id:"minna",label:"MINNA — Ministerio de la Niñez y la Adolescencia",url:"https://www.minna.gov.py/",host:"minna.gov.py",category:"niñez",hierarchy:"primaria",fallbackOrder:13,capabilities:["proteccion_integral","politicas_ninez","resoluciones"],description:"Fuente institucional complementaria para políticas, protocolos y actos administrativos sobre niñez."},
+  {id:"ministerio_mujer",label:"Ministerio de la Mujer",url:"https://www.mujer.gov.py/",host:"mujer.gov.py",category:"mujer",hierarchy:"primaria",fallbackOrder:14,capabilities:["violencia_contra_mujeres","politicas_publicas","protocolos"],description:"Fuente institucional complementaria sobre derechos de las mujeres y protocolos."},
+  {id:"ministerio_publico",label:"Ministerio Público — Fiscalía General del Estado",url:"https://www.ministeriopublico.gov.py/",host:"ministeriopublico.gov.py",category:"ministerio_publico",hierarchy:"primaria",fallbackOrder:15,capabilities:["resoluciones_fiscales","instrucciones_generales","comunicados"],description:"Fuente institucional para instrucciones y resoluciones del Ministerio Público; no sustituye ley ni jurisprudencia judicial."},
+  {id:"defensa_publica",label:"Ministerio de la Defensa Pública",url:"https://www.mdp.gov.py/",host:"mdp.gov.py",category:"defensa_publica",hierarchy:"primaria",fallbackOrder:16,capabilities:["defensa_publica","reglamentos","resoluciones"],description:"Fuente institucional para reglamentos y resoluciones del servicio de defensa pública."},
+  {id:"consejo_magistratura",label:"Consejo de la Magistratura",url:"https://www.cm.gov.py/",host:"cm.gov.py",category:"organos_extrajudiciales",hierarchy:"primaria",fallbackOrder:17,capabilities:["concursos","reglamentos","resoluciones"],description:"Fuente institucional para reglamentos, convocatorias y resoluciones del Consejo de la Magistratura."},
+  {id:"jem",label:"Jurado de Enjuiciamiento de Magistrados",url:"https://www.jem.gov.py/",host:"jem.gov.py",category:"organos_extrajudiciales",hierarchy:"primaria",fallbackOrder:18,capabilities:["enjuiciamiento_magistrados","reglamentos","resoluciones"],description:"Fuente institucional para reglamentos y resoluciones del JEM."},
+  {id:"mic",label:"MIC — Ministerio de Industria y Comercio",url:"https://www.mic.gov.py/",host:"mic.gov.py",category:"administracion_publica",hierarchy:"primaria",fallbackOrder:19,capabilities:["sociedades","eas","comercio","resoluciones"],description:"Fuente institucional para reglamentación y actos administrativos de industria y comercio."},
+  {id:"mef",label:"MEF — Ministerio de Economía y Finanzas",url:"https://www.mef.gov.py/",host:"mef.gov.py",category:"administracion_publica",hierarchy:"primaria",fallbackOrder:20,capabilities:["finanzas_publicas","presupuesto","funcion_publica","resoluciones"],description:"Fuente institucional para reglamentación financiera, presupuestaria y administrativa."}
 ];
 
 const OFFICIAL_PARAGUAY_LEGAL_HOSTS = [
@@ -117,6 +131,9 @@ const OFFICIAL_PARAGUAY_LEGAL_HOSTS = [
   "dnit.gov.py", "dncp.gov.py", "mtess.gov.py", "mic.gov.py", "mef.gov.py",
   "bcp.gov.py", "mspbs.gov.py", "mre.gov.py", "ministeriopublico.gov.py",
   "defensoriapublica.gov.py", "tsje.gov.py", "contraloria.gov.py", "set.gov.py",
+  "dnit.gov.py", "contrataciones.gov.py", "mtess.gov.py", "minna.gov.py",
+  "mujer.gov.py", "ministeriopublico.gov.py", "mdp.gov.py", "cm.gov.py",
+  "jem.gov.py", "mic.gov.py", "mef.gov.py",
 ];
 
 const PRIMARY_HOSTS = [
