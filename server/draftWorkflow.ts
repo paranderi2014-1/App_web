@@ -471,7 +471,6 @@ export function registerDraftWorkflowRoutes(
         store: false,
       } as any);
       const allSources = extractSources(interaction);
-      const sources = allSources.filter((source) => isOfficialParaguayLegalSource(source.url)).slice(0, 20);
       const officialSources = allSources.filter((source) => isOfficialParaguayLegalSource(source.url));
       const sources = officialSources.slice(0, 20);
       const excludedSourceCount = allSources.length - officialSources.length;
