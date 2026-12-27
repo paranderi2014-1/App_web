@@ -336,6 +336,7 @@ export interface DraftLegalAudit {
   report: string;
   sources: CitationSource[];
   sourceWarning?: string;
+  legalTrace?: LegalTrace;
   policyVersion: string;
   consultedAt: string;
 }
