@@ -313,6 +313,7 @@ export interface DraftAuditEvent {
   actorEmail: string;
   details: string;
   createdAt: string;
+  source?: "server" | "legacy_client";
 }
 
 export interface DraftApproval {
