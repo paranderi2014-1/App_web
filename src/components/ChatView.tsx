@@ -41,6 +41,16 @@ const LEGAL_ROLES = [
   { id: "penal", label: "Penal y Procesal" },
   { id: "tributario", label: "Tributario y EAS" },
   { id: "administrativo", label: "Contrataciones (7021)" },
+  { id: "electoral", label: "Electoral" },
+  { id: "procesal", label: "Procesal" },
+  { id: "familia", label: "Familia y Niñez" },
+  { id: "cooperativo", label: "Cooperativo" },
+  { id: "consumidor", label: "Consumidor y Usuario" },
+  { id: "digital", label: "Derecho Digital" },
+  { id: "educacion", label: "Educación Superior / UNA" },
+  { id: "contencioso", label: "Contencioso Administrativo" },
+  { id: "societario", label: "Societario y Empresarial" },
+  { id: "propiedad_intelectual", label: "Propiedad Intelectual" },
 ];
 
 const ALL_MODEL_MODES = [
