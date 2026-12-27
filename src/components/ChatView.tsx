@@ -45,7 +45,6 @@ const LEGAL_ROLES = [
 
 const ALL_MODEL_MODES = [
   { id: "gemini-helium", label: "Estándar (Helium)", paid: false },
-  { id: "gemini-3.5-flash-lite", label: "Rápido (Flash Lite)", paid: false },
   { id: "gemini-4-carbon", label: "Pensamiento Alto (Carbon)", paid: true },
 ];
 
