@@ -922,15 +922,26 @@ app.post("/api/drafts/generate", requireAuth, heavyAiLimiter, async (req, res) =
     };
     if (autoWebSearch) requestPayload.tools = [{ type: "google_search" }];
     const interaction = await ai.interactions.create(requestPayload as any);
-    const sources = extractSources(interaction);
+    const allSources = extractSources(interaction);
+    const sources = allSources.filter((source) => isOfficialParaguayLegalSource(source.url));
+    const excludedSourceCount = allSources.length - sources.length;
+    const sourceWarning =
+      autoWebSearch && sources.length === 0
+        ? "No se recuperaron enlaces citados de fuentes oficiales paraguayas. Las normas incluidas en el borrador requieren cotejo manual antes de su aprobación."
+        : excludedSourceCount > 0
+          ? `Se omitieron ${excludedSourceCount} enlace(s) que no pertenecen al directorio oficial paraguayo admitido.`
+          : "";
 
     res.json({
       draft: extractFullOutputText(interaction),
       model: chosenModel,
       sources,
+      sourceWarning,
       legalTrace: {
         ...dynamic.legalTrace,
         autoSearchActivated: autoWebSearch,
+        excludedSourceCount,
+        ...(sourceWarning ? { limitations: [...dynamic.legalTrace.limitations, sourceWarning] } : {}),
       },
     });
   } catch (err) {
