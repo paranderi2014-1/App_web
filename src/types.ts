@@ -304,6 +304,7 @@ export interface DraftVersion {
   createdByEmail: string;
   changeSummary: string;
   contentHash?: string;
+  provenance?: "server" | "legacy_client_unverified";
 }
 
 export interface DraftAuditEvent {
