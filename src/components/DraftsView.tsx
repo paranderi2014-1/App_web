@@ -399,7 +399,7 @@ export function DraftsView({
       const pending = { ...updated, reviewStatus: "pending_approval" as const };
       onChangeDrafts((prev) => prev.map((item) => item.id === pending.id ? pending : item));
       setVersionHistory(versions);
-      if (onLoadAuditTrail) setAuditHistory(await onLoadAuditTrail(pending.id));
+      if (onLoadAuditTrail) void onLoadAuditTrail(pending.id).then(setAuditHistory).catch(() => undefined);
       setApprovalConfirmed(false);
       onAuditEvent?.("draft.submitted_for_approval", "El escrito fue remitido a revisión profesional, con versión identificada.", pending.id);
     } catch (err: any) {
@@ -439,7 +439,7 @@ export function DraftsView({
         updatedAt: new Date().toISOString(),
       };
       onChangeDrafts((prev) => prev.map((item) => item.id === updated.id ? updated : item));
-      if (onLoadAuditTrail) setAuditHistory(await onLoadAuditTrail(updated.id));
+      if (onLoadAuditTrail) void onLoadAuditTrail(updated.id).then(setAuditHistory).catch(() => undefined);
       onAuditEvent?.(audit.action, audit.details, updated.id);
       setApprovalConfirmed(false);
     } catch (err: any) {
@@ -507,8 +507,8 @@ export function DraftsView({
       const audit = data.audit as DraftLegalAudit;
       setAuditReport(audit);
       onChangeDrafts((prev) => prev.map((item) => item.id === activeDraft.id ? { ...item, latestAudit: audit } : item));
-      if (onLoadAuditTrail) setAuditHistory(await onLoadAuditTrail(activeDraft.id));
-      if (onLoadLegalAudits) setLegalAuditHistory(await onLoadLegalAudits(activeDraft.id));
+      if (onLoadAuditTrail) void onLoadAuditTrail(activeDraft.id).then(setAuditHistory).catch(() => undefined);
+      if (onLoadLegalAudits) void onLoadLegalAudits(activeDraft.id).then(setLegalAuditHistory).catch(() => undefined);
       setLastTrace((audit as any).legalTrace ?? null);
       onAuditEvent?.("draft.legal_audit_completed", "Auditoría jurídica independiente de la versión " + audit.versionNumber + ".", activeDraft.id);
     } catch (err: any) {
