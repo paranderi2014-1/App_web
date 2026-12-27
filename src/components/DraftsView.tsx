@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Check, Copy, Search, Trash2 } from "lucide-react";
-import type { LegalTrace, SavedDraft } from "../types.ts";
+import type { CitationSource, LegalTrace, SavedDraft } from "../types.ts";
 import { authenticatedFetch } from "../utils/api.ts";
 import { formatShortDate } from "../utils/storage.ts";
 import { ConfirmDialog } from "./ConfirmDialog.tsx";
@@ -60,6 +60,7 @@ export function DraftsView({
   const [searchText, setSearchText] = useState("");
   const [deleteTarget, setDeleteTarget] = useState<SavedDraft | null>(null);
   const [lastTrace, setLastTrace] = useState<LegalTrace | null>(null);
+  const [lastSources, setLastSources] = useState<CitationSource[]>([]);
 
   useEffect(() => {
     if (initialContent) {
@@ -127,6 +128,7 @@ export function DraftsView({
       setActiveDraftId(newDraft.id);
       setEditorText(data.draft);
       setLastTrace(data.legalTrace ?? null);
+      setLastSources(Array.isArray(data.sources) ? data.sources : []);
       setPreviewMode("preview");
     } catch (err: any) {
       setError(err?.message || "Error al redactar el documento.");
@@ -428,6 +430,20 @@ export function DraftsView({
                 {lastTrace && (
                   <div className="no-print mt-4">
                     <LegalTracePanel trace={lastTrace} title="Referencias normativas del borrador" />
+                  </div>
+                )}
+                {lastSources.length > 0 && (
+                  <div className="no-print mt-4 border-t border-[#E5E7EB] pt-3">
+                    <h3 className="text-xs font-semibold text-[#162B4D] mb-2">Fuentes consultadas por búsqueda web</h3>
+                    <ul className="space-y-1">
+                      {lastSources.map((source) => (
+                        <li key={source.url} className="text-xs">
+                          <a href={source.url} target="_blank" rel="noopener noreferrer" className="text-[#245B9E] hover:underline break-all">
+                            {source.title || source.url}
+                          </a>
+                        </li>
+                      ))}
+                    </ul>
                   </div>
                 )}
               </div>
