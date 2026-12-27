@@ -205,7 +205,17 @@ export function DraftsView({
       const existing = drafts.find((d) => d.id === activeDraftId);
       const nextTitle = title.trim() || existing?.title || "Borrador sin título";
       const contentChanged = !existing || existing.content !== editorText || existing.title !== nextTitle;
-      const nextVersion = (existing?.versionNumber || existing?.versions?.length || 0) + (contentChanged ? 1 : 0);
+      let nextVersion = existing?.versionNumber || existing?.versions?.length || 0;
+      let nextVersions = [...(existing?.versions || [])];
+      if (contentChanged) {
+        if (existing?.content && nextVersions.length === 0) {
+          nextVersion = Math.max(1, nextVersion);
+          nextVersions.push(makeVersion({ title: existing.title, docType: existing.docType, city: existing.city, content: existing.content }, nextVersion, "Versión anterior preservada antes de activar el historial."));
+        }
+        nextVersion = Math.max(nextVersion, nextVersions[nextVersions.length - 1]?.versionNumber || 0) + 1;
+        nextVersions.push(makeVersion({ title: nextTitle, docType: existing?.docType || docType, city: existing?.city || city, content: editorText }, nextVersion, "Edición manual del profesional."));
+        nextVersions = nextVersions.slice(-8);
+      }
       const audit = makeAuditEvent(contentChanged ? "draft.version_created" : "draft.saved", contentChanged ? "Se guardó una nueva versión del escrito." : "Se guardaron los metadatos del escrito.");
       const updatedDraft: SavedDraft = {
         ...(existing || {} as SavedDraft),
@@ -217,7 +227,7 @@ export function DraftsView({
         updatedAt: new Date().toISOString(),
         model: existing?.model,
         versionNumber: nextVersion,
-        versions: contentChanged ? [...(existing?.versions || []), makeVersion({ title: nextTitle, docType: existing?.docType || docType, city: existing?.city || city, content: editorText }, nextVersion, "Edición manual del profesional.")].slice(-8) : (existing?.versions || []),
+        versions: nextVersions,
         reviewStatus: contentChanged ? "draft" : (existing?.reviewStatus || "draft"),
         approval: contentChanged ? undefined : existing?.approval,
         auditTrail: [...(existing?.auditTrail || []), audit].slice(-40),
@@ -264,19 +274,27 @@ export function DraftsView({
 
   const handleSubmitForApproval = () => {
     if (!activeDraft || !editorText.trim()) return;
+    const changed = activeDraft.content !== editorText;
+    let versionNumber = activeDraft.versionNumber || activeDraft.versions?.length || 1;
+    let versions = [...(activeDraft.versions || [])];
+    if (changed) {
+      if (versions.length === 0 && activeDraft.content) versions.push(makeVersion(activeDraft, versionNumber, "Versión anterior preservada antes de remitir a aprobación."));
+      versionNumber = Math.max(versionNumber, versions[versions.length - 1]?.versionNumber || 0) + 1;
+      versions.push(makeVersion({ title, docType: activeDraft.docType, city: activeDraft.city, content: editorText }, versionNumber, "Cambios guardados al remitir a aprobación."));
+      versions = versions.slice(-8);
+    }
     const audit = makeAuditEvent("draft.submitted_for_approval", "El escrito fue remitido a revisión y aprobación profesional.");
-    persistWorkflowChange({ ...activeDraft, content: editorText, reviewStatus: "pending_approval", approval: undefined, auditTrail: [...(activeDraft.auditTrail || []), audit].slice(-40), updatedAt: new Date().toISOString() }, audit.action, audit.details);
+    persistWorkflowChange({ ...activeDraft, title: title.trim() || activeDraft.title, content: editorText, versionNumber, versions, reviewStatus: "pending_approval", approval: undefined, auditTrail: [...(activeDraft.auditTrail || []), audit].slice(-40), updatedAt: new Date().toISOString() }, audit.action, audit.details);
   };
 
   const handleApprove = () => {
-    if (!activeDraft || !actor?.uid || !actor.emailVerified || !approvalConfirmed) return;
+    if (!activeDraft || activeStatus !== "pending_approval" || activeDraft.content !== editorText || !actor?.uid || !actor.emailVerified || !approvalConfirmed) return;
     const declaration = "Declaro que revisé integralmente el contenido, los hechos, la prueba, las citas normativas y jurisprudenciales, la competencia, la pretensión y el petitorio; asumo la responsabilidad profesional por esta versión.";
     const audit = makeAuditEvent("draft.professionally_approved", "Aprobación profesional de la versión " + (activeDraft.versionNumber || 1) + ".");
     persistWorkflowChange({ ...activeDraft, content: editorText, reviewStatus: "approved", approval: { approvedAt: new Date().toISOString(), approvedByUid: actor.uid, approvedByEmail: actor.email, declaration, versionNumber: activeDraft.versionNumber || 1 }, auditTrail: [...(activeDraft.auditTrail || []), audit].slice(-40), updatedAt: new Date().toISOString() }, audit.action, audit.details);
     setApprovalConfirmed(false);
   };
-
-  const handleRequestChanges = () => {
+const handleRequestChanges = () => {
     if (!activeDraft) return;
     const audit = makeAuditEvent("draft.changes_requested", "Se solicitaron modificaciones antes de aprobar el escrito.");
     persistWorkflowChange({ ...activeDraft, reviewStatus: "changes_requested", approval: undefined, auditTrail: [...(activeDraft.auditTrail || []), audit].slice(-40), updatedAt: new Date().toISOString() }, audit.action, audit.details);
@@ -577,7 +595,7 @@ export function DraftsView({
                     <input type="checkbox" checked={approvalConfirmed} onChange={(e) => setApprovalConfirmed(e.target.checked)} className="mt-0.5" />
                     Declaro que revisé integralmente esta versión y asumo la responsabilidad profesional por su contenido, hechos, pruebas, citas y petitorio.
                   </label>
-                  <button type="button" onClick={handleApprove} disabled={!actor?.uid || !actor.emailVerified || !approvalConfirmed || !editorText.trim()} className="px-3 py-1.5 text-xs font-semibold text-white bg-[#162B4D] rounded-md disabled:opacity-40">Aprobar versión actual</button>
+                  <button type="button" onClick={handleApprove} disabled={!actor?.uid || !actor.emailVerified || !approvalConfirmed || !editorText.trim() || activeStatus !== "pending_approval"} className="px-3 py-1.5 text-xs font-semibold text-white bg-[#162B4D] rounded-md disabled:opacity-40">Aprobar versión actual</button>
                   {!actor?.emailVerified && <p className="text-[10px] text-[#6B7280]">La aprobación requiere una sesión autenticada con correo verificado.</p>}
                 </div>
               )}
