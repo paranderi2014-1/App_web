@@ -337,6 +337,9 @@ export interface SavedDraft {
   reviewStatus?: DraftReviewStatus;
   approval?: DraftApproval;
   auditTrail?: DraftAuditEvent[];
+  legalTrace?: LegalTrace;
+  sources?: CitationSource[];
+  sourceWarning?: string;
 }
 
 export interface CustomSemanticDoc {
