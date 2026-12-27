@@ -670,7 +670,7 @@ export function ChatView({
                               rel="noopener noreferrer"
                               className="inline-flex items-center gap-1 text-xs text-[#162B4D] hover:text-[#9E1B32] underline"
                             >
-                              {src.hierarchy === "primaria" ? "Oficial · " : src.hierarchy === "secundaria" ? "Secundaria · " : "No oficial · "}
+                              {src.hierarchy === "primaria" ? "Oficial · " : src.hierarchy === "secundaria" ? "Secundaria · " : src.hierarchy === "no_autorizada" ? "No oficial · " : ""}
                               {src.title || src.url.replace(/^https?:\/\//, "").slice(0, 42)}
                               <ExternalLink className="w-3 h-3 shrink-0" />
                             </a>
