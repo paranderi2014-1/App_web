@@ -289,7 +289,10 @@ export function DocumentsView({
       }
       if (documentChunks.length > 0) {
         formData.append("documentChunks", JSON.stringify(documentChunks));
-      } else if (selectedFile && selectedFile.name === activeDoc.fileName) {
+      } else if (
+        selectedFile &&
+        selectedFile.name.replace(/[^a-zA-Z0-9._-]/g, "_").slice(0, 120) === activeDoc.fileName
+      ) {
         formData.append("file", selectedFile);
       } else {
         const fallbackContext =
