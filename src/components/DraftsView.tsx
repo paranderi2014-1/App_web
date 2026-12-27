@@ -498,7 +498,7 @@ export function DraftsView({
   };
 
   const handleRunAudit = async () => {
-    if (!activeDraft || !editorText.trim() || editorText !== activeDraft.content || auditing) {
+    if (!activeDraft || !activeDraft.contentHash || !editorText.trim() || editorText !== activeDraft.content || auditing) {
       setAuditError("Guarda primero la versión que deseas auditar.");
       return;
     }
@@ -839,6 +839,7 @@ export function DraftsView({
               )}
               {activeDraft.sourceWarning && <p className="text-[11px] text-[#8A4B08]">{activeDraft.sourceWarning}</p>}
               {activeDraft.reviewReason && <p className="text-[11px] text-[#9E1B32]">Motivo de la última decisión: {activeDraft.reviewReason}</p>}
+              {!activeDraft.contentHash && <p className="text-[10px] text-[#8A4B08]">Guarda el escrito para fijar una versión íntegra antes de solicitar auditoría jurídica.</p>}
               {auditError && <p className="text-[11px] text-[#9E1B32]">{auditError}</p>}
               {(auditReport || activeDraft.latestAudit) && (
                 <details className="border-t border-[#E5E7EB] pt-3" open>
