@@ -21,6 +21,7 @@ interface DraftsViewProps {
   onRequireSignIn?: () => void;
   actor?: { uid: string; email: string; emailVerified: boolean; displayName: string };
   onAuditEvent?: (action: string, details: string, draftId: string) => void;
+  onLoadVersions?: (draftId: string) => Promise<DraftVersion[]>;
 }
 
 const DOC_TYPES = [
@@ -58,6 +59,7 @@ export function DraftsView({
   onRequireSignIn,
   actor,
   onAuditEvent,
+  onLoadVersions,
 }: DraftsViewProps) {
   const [docType, setDocType] = useState(DOC_TYPES[0].id);
   const [title, setTitle] = useState(initialContent?.title ?? "");
@@ -84,6 +86,7 @@ export function DraftsView({
   const [lastSources, setLastSources] = useState<CitationSource[]>([]);
   const [approvalConfirmed, setApprovalConfirmed] = useState(false);
   const [approvalRegistration, setApprovalRegistration] = useState("");
+  const [versionHistory, setVersionHistory] = useState<DraftVersion[]>([]);
   const activeDraft = drafts.find((draft) => draft.id === activeDraftId) ?? null;
   const activeStatus = activeDraft?.reviewStatus ?? "draft";
 
@@ -134,6 +137,19 @@ export function DraftsView({
       setTitle(next?.title ?? "");
     }
   }, [drafts, activeDraftId]);
+
+  useEffect(() => {
+    if (!activeDraftId) { setVersionHistory([]); return; }
+    if (!onLoadVersions) {
+      setVersionHistory(drafts.find((item) => item.id === activeDraftId)?.versions || []);
+      return;
+    }
+    let cancelled = false;
+    onLoadVersions(activeDraftId)
+      .then((items) => { if (!cancelled) setVersionHistory(items.length ? items : (drafts.find((item) => item.id === activeDraftId)?.versions || [])); })
+      .catch(() => { if (!cancelled) setVersionHistory(drafts.find((item) => item.id === activeDraftId)?.versions || []); });
+    return () => { cancelled = true; };
+  }, [activeDraftId, onLoadVersions, drafts]);
 
   const filteredDrafts = useMemo(() => {
     const q = searchText.trim().toLowerCase();
@@ -316,7 +332,7 @@ const handleRequestChanges = () => {
     setEditorText(restored.content);
     setLastTrace(null);
     setLastSources([]);
-    persistWorkflowChange({ ...updated, legalTrace: undefined, sources: [], sourceWarning: "Se restauró una versión histórica. Verificar nuevamente vigencia normativa y fuentes antes de aprobar." }, audit.action, audit.details);
+    persistWorkflowChange(updated, audit.action, audit.details);
     setApprovalConfirmed(false);
   };
 
@@ -620,7 +636,7 @@ const handleRequestChanges = () => {
                 <details className="border-t border-[#E5E7EB] pt-3">
                   <summary className="cursor-pointer text-xs font-medium text-[#374151]">Historial de versiones ({activeDraft.versions?.length || 0})</summary>
                   <div className="mt-2 space-y-2 max-h-48 overflow-y-auto">
-                    {[...(activeDraft.versions || [])].reverse().map((version) => (
+                    {[...(versionHistory.length ? versionHistory : (activeDraft.versions || []))].slice().reverse().map((version) => (
                       <div key={version.id} className="flex items-center justify-between gap-3 border border-[#E5E7EB] bg-white rounded-md px-3 py-2">
                         <div className="min-w-0"><p className="text-xs font-medium">Versión {version.versionNumber} · {version.changeSummary}</p><p className="text-[10px] text-[#6B7280]">{formatShortDate(version.createdAt)} · {version.createdByEmail || "Sesión local"}</p></div>
                         {version.versionNumber !== (activeDraft.versionNumber || 1) && <button type="button" onClick={() => handleRestoreVersion(version)} className="shrink-0 text-[11px] text-[#245B9E] underline">Restaurar</button>}
