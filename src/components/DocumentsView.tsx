@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Edit2, ExternalLink, FileText, Search, Send, Trash2, Upload } from "lucide-react";
 import type { CustomSemanticDoc, DocumentChunkRecord, DocumentQaEntry, LegalTrace, SavedDocumentRecord } from "../types.ts";
-import { loadDocumentChunks, saveDocumentChunks } from "../utils/firestoreSync.ts";
+import { loadDocumentChunks, saveDocumentChunks, saveUserDocument } from "../utils/firestoreSync.ts";
 import { authenticatedFetch } from "../utils/api.ts";
 import { loadDocumentQa, saveDocumentQaEntry, uploadExpedienteFile } from "../utils/firestoreSync.ts";
 import { formatBytes, formatShortDate } from "../utils/storage.ts";
@@ -182,7 +182,7 @@ export function DocumentsView({
           await saveDocumentChunks(uid, newId, pendingChunks, orgId);
           newRecord.chunkCount = chunkCount;
           newRecord.indexedAt = indexedAt;
-          await onPersistDoc?.(newRecord);
+          await saveUserDocument(uid, newRecord, orgId);
         } catch (chunkError: any) {
           newRecord.chunkCount = 0;
           newRecord.indexedAt = undefined;
