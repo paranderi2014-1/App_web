@@ -440,6 +440,50 @@ export function DocumentsView({
     }
   };
 
+  const handleCreateCase = async () => {
+    if (!isAuthenticated) {
+      setError("Inicia sesión para registrar un expediente.");
+      onRequireSignIn?.();
+      return;
+    }
+    const now = new Date().toISOString();
+    const newCase: SavedDocumentRecord = {
+      id: `case-${Date.now()}`,
+      fileName: "Expediente sin documento",
+      mimeType: "application/x-lexia-case",
+      sizeBytes: 0,
+      analyzedAt: now,
+      analysis: {
+        titulo: "Nuevo expediente",
+        tipoDocumento: "Expediente",
+        resumenEjecutivo: "Expediente registrado. Adjunta documentos para iniciar el análisis jurídico.",
+        partes: [],
+        fechasClave: [],
+        montosYPlazos: [],
+        riesgosDetectados: [],
+        normasAplicables: [],
+        recomendaciones: [],
+      },
+      extractionStatus: "unavailable",
+      chunkCount: 0,
+      caseMetadata: {
+        caseNumber: "", jurisdiction: "", court: "", district: "", clientName: "",
+        opposingParty: "", clientRole: "", proceduralStage: "", status: "activo",
+        openedAt: now.slice(0, 10), assignedTo: "", notes: "", tasks: [],
+      },
+    };
+    try {
+      if (onPersistDoc) await onPersistDoc(newCase);
+      else if (uid) await saveUserDocument(uid, newCase, orgId);
+      onChangeDocs((prev) => [newCase, ...prev]);
+      setActiveDocId(newCase.id);
+      setIndexedNotice("Expediente creado. Completa sus datos y vincula los documentos mediante el mismo número de expediente.");
+      setTimeout(() => setIndexedNotice(""), 6000);
+    } catch (err: any) {
+      setError(err?.message || "No se pudo crear el expediente.");
+    }
+  };
+
   const handleSaveCaseMetadata = async () => {
     if (!activeDoc) return;
     setCaseSaving(true);
@@ -598,6 +642,12 @@ export function DocumentsView({
 
       {/* Upload Box */}
       <section className="bg-white border border-[#E5E7EB] p-6 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <p className="text-xs text-[#4B5563]">Registra un expediente primero o analiza un documento para incorporarlo a su seguimiento.</p>
+          <button type="button" onClick={() => void handleCreateCase()} className="px-4 py-2 text-xs font-medium text-[#162B4D] border border-[#C7D2E0] hover:bg-[#F3F6FA] rounded-md cursor-pointer">
+            Crear expediente vacío
+          </button>
+        </div>
         <div
           onClick={() => fileInputRef.current?.click()}
           className="border border-dashed border-[#9CA3AF] hover:border-[#162B4D] bg-[#F9FAFB] p-6 text-center cursor-pointer transition-colors"
