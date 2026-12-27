@@ -991,67 +991,96 @@ export async function loadAllDraftIds(uid: string): Promise<Set<string>> {
   return new Set(snap.docs.map((d) => d.id));
 }
 
+export async function loadUserDraftVersions(uid: string, draftId: string): Promise<DraftVersion[]> {
+  const id = safeId(draftId, "dr");
+  const versionsRef = collection(db, `users/${uid}/drafts/${id}/versions`);
+  const q = query(versionsRef, orderBy("versionNumber", "asc"));
+  const snap = await withRetry(() => getDocs(q));
+  return snap.docs.map((item) => {
+    const data = item.data();
+    return {
+      id: item.id,
+      versionNumber: Number(data.versionNumber || 0),
+      title: String(data.title || "Borrador"),
+      docType: String(data.docType || "Instrumento jurídico"),
+      city: String(data.city || "Asunción"),
+      content: String(data.content || ""),
+      createdAt: tsToIso(data.createdAt),
+      createdByUid: String(data.createdByUid || ""),
+      createdByEmail: String(data.createdByEmail || ""),
+      changeSummary: String(data.changeSummary || ""),
+    };
+  });
+}
+
 export async function saveUserDraft(uid: string, draft: SavedDraft, orgId?: string): Promise<void> {
   const id = safeId(draft.id, "dr");
   const path = `users/${uid}/drafts`;
   const ref = doc(db, path, id);
   const resolvedOrg = safeId(orgId || draft.orgId || getDefaultOrgId(uid), "org");
   try {
-    const snap = await withRetry(() => getDoc(ref));
-    const fields: Record<string, unknown> = {
-      title: clampStr(draft.title.trim() || "Borrador sin título", 200),
-      docType: clampStr(draft.docType.trim() || "Instrumento jurídico", 200),
-      city: clampStr(draft.city.trim() || "Asunción", 120),
-      content: clampStr(draft.content, 50000),
-      versionNumber: Math.max(0, Math.min(9999, Number(draft.versionNumber || 0))),
-      versions: (draft.versions || []).slice(-8).map((version) => ({
-        id: clampStr(version.id, 100),
-        versionNumber: Math.max(1, Number(version.versionNumber || 1)),
-        title: clampStr(version.title, 200),
-        docType: clampStr(version.docType, 200),
-        city: clampStr(version.city, 120),
-        content: clampStr(version.content, 50000),
-        createdAt: clampStr(version.createdAt, 40),
-        createdByUid: clampStr(version.createdByUid, 128),
-        createdByEmail: clampStr(version.createdByEmail, 200),
-        changeSummary: clampStr(version.changeSummary, 500),
-      })),
-      reviewStatus: draft.reviewStatus || "draft",
-      auditTrail: (draft.auditTrail || []).slice(-40).map((event) => ({
-        id: clampStr(event.id, 100),
-        action: clampStr(event.action, 80),
-        actorUid: clampStr(event.actorUid, 128),
-        actorEmail: clampStr(event.actorEmail, 200),
-        details: clampStr(event.details, 500),
-        createdAt: clampStr(event.createdAt, 40),
-      })),
-      updatedAt: serverTimestamp(),
-    };
-    if (draft.approval) fields.approval = draft.approval;
-    else if (snap.exists()) fields.approval = null;
-    if (draft.legalTrace) fields.legalTrace = draft.legalTrace;
-    if (draft.sources) fields.sources = draft.sources.slice(0, 10);
-    if (draft.sourceWarning) fields.sourceWarning = clampStr(draft.sourceWarning, 1000);
-    else if (snap.exists()) fields.sourceWarning = "";
-    if (draft.model) fields.model = clampStr(draft.model, 80);
-
-    if (!snap.exists()) {
-      await withRetry(() =>
-        setDoc(ref, {
-          ownerId: uid,
-          orgId: resolvedOrg,
-          ...fields,
-          createdAt: serverTimestamp(),
-        })
-      );
-    } else {
-      await withRetry(() => updateDoc(ref, fields));
-    }
+    const versionEntries = (draft.versions || []).slice(-8).map((version) => ({
+      ref: doc(db, `${path}/${id}/versions`, safeId(version.id, "dv")),
+      value: {
+        ...version,
+        ownerId: uid,
+        orgId: resolvedOrg,
+        draftId: id,
+        createdAt: version.createdAt,
+      },
+    }));
+    await runTransaction(db, async (transaction) => {
+      const snap = await transaction.get(ref);
+      const versionSnapshots = await Promise.all(versionEntries.map((entry) => transaction.get(entry.ref)));
+      const fields: Record<string, unknown> = {
+        title: clampStr(draft.title.trim() || "Borrador sin título", 200),
+        docType: clampStr(draft.docType.trim() || "Instrumento jurídico", 200),
+        city: clampStr(draft.city.trim() || "Asunción", 120),
+        content: clampStr(draft.content, 50000),
+        versionNumber: Math.max(0, Math.min(9999, Number(draft.versionNumber || 0))),
+        versions: (draft.versions || []).slice(-8).map((version) => ({
+          id: clampStr(version.id, 100),
+          versionNumber: Math.max(1, Number(version.versionNumber || 1)),
+          title: clampStr(version.title, 200),
+          docType: clampStr(version.docType, 200),
+          city: clampStr(version.city, 120),
+          content: clampStr(version.content, 50000),
+          createdAt: clampStr(version.createdAt, 40),
+          createdByUid: clampStr(version.createdByUid, 128),
+          createdByEmail: clampStr(version.createdByEmail, 200),
+          changeSummary: clampStr(version.changeSummary, 500),
+        })),
+        reviewStatus: draft.reviewStatus || "draft",
+        auditTrail: (draft.auditTrail || []).slice(-40).map((event) => ({
+          id: clampStr(event.id, 100),
+          action: clampStr(event.action, 80),
+          actorUid: clampStr(event.actorUid, 128),
+          actorEmail: clampStr(event.actorEmail, 200),
+          details: clampStr(event.details, 500),
+          createdAt: clampStr(event.createdAt, 40),
+        })),
+        updatedAt: serverTimestamp(),
+      };
+      if (draft.approval) fields.approval = draft.approval;
+      else if (snap.exists()) fields.approval = null;
+      if (draft.legalTrace) fields.legalTrace = draft.legalTrace;
+      if (draft.sources) fields.sources = draft.sources.slice(0, 10);
+      if (draft.sourceWarning) fields.sourceWarning = clampStr(draft.sourceWarning, 1000);
+      else if (snap.exists()) fields.sourceWarning = "";
+      if (draft.model) fields.model = clampStr(draft.model, 80);
+      if (!snap.exists()) {
+        transaction.set(ref, { ownerId: uid, orgId: resolvedOrg, ...fields, createdAt: serverTimestamp() });
+      } else {
+        transaction.update(ref, fields);
+      }
+      versionSnapshots.forEach((versionSnap, index) => {
+        if (!versionSnap.exists()) transaction.set(versionEntries[index].ref, versionEntries[index].value);
+      });
+    });
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, `${path}/${id}`);
   }
 }
-
 export async function deleteUserDraft(uid: string, draftId: string): Promise<void> {
   const id = safeId(draftId, "dr");
   const path = `users/${uid}/drafts`;
