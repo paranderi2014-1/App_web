@@ -1,6 +1,6 @@
 import { ai, cosineSimilarity } from "./gemini.ts";
 
-export const DOCUMENT_EMBEDDING_DIMENSIONS = 768;
+export const DOCUMENT_EMBEDDING_DIMENSIONS = 256;
 const MAX_CHUNKS = 30;
 const CHUNK_SIZE = 5200;
 const CHUNK_OVERLAP = 450;
