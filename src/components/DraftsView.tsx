@@ -22,6 +22,7 @@ interface DraftsViewProps {
   actor?: { uid: string; email: string; emailVerified: boolean; displayName: string };
   onAuditEvent?: (action: string, details: string, draftId: string) => void;
   onLoadVersions?: (draftId: string) => Promise<DraftVersion[]>;
+  onLoadAuditTrail?: (draftId: string) => Promise<DraftAuditEvent[]>;
 }
 
 const DOC_TYPES = [
@@ -60,6 +61,7 @@ export function DraftsView({
   actor,
   onAuditEvent,
   onLoadVersions,
+  onLoadAuditTrail,
 }: DraftsViewProps) {
   const [docType, setDocType] = useState(DOC_TYPES[0].id);
   const [title, setTitle] = useState(initialContent?.title ?? "");
@@ -92,6 +94,7 @@ export function DraftsView({
   const [auditError, setAuditError] = useState("");
   const [auditReport, setAuditReport] = useState<DraftLegalAudit | null>(null);
   const [versionHistory, setVersionHistory] = useState<DraftVersion[]>([]);
+  const [auditHistory, setAuditHistory] = useState<DraftAuditEvent[]>([]);
   const activeDraft = drafts.find((draft) => draft.id === activeDraftId) ?? null;
   const activeStatus = activeDraft?.reviewStatus ?? "draft";
   useEffect(() => {
@@ -160,6 +163,15 @@ export function DraftsView({
     return () => { cancelled = true; };
   }, [activeDraftId, onLoadVersions, drafts]);
 
+  useEffect(() => {
+    if (!activeDraftId) { setAuditHistory([]); return; }
+    if (!onLoadAuditTrail) { setAuditHistory(drafts.find((item) => item.id === activeDraftId)?.auditTrail || []); return; }
+    let cancelled = false;
+    onLoadAuditTrail(activeDraftId)
+      .then((items) => { if (!cancelled) setAuditHistory(items); })
+      .catch(() => { if (!cancelled) setAuditHistory(drafts.find((item) => item.id === activeDraftId)?.auditTrail || []); });
+    return () => { cancelled = true; };
+  }, [activeDraftId, onLoadAuditTrail]);
   const filteredDrafts = useMemo(() => {
     const q = searchText.trim().toLowerCase();
     if (!q) return drafts;
@@ -816,10 +828,10 @@ export function DraftsView({
                   </div>
                 </details>
               )}
-              {(activeDraft.auditTrail?.length || 0) > 0 && (
+              {(auditHistory.length || activeDraft.auditTrail?.length || 0) > 0 && (
                 <details className="border-t border-[#E5E7EB] pt-3">
-                  <summary className="cursor-pointer text-xs font-medium text-[#374151]">Auditoría del escrito ({activeDraft.auditTrail?.length || 0})</summary>
-                  <ol className="mt-2 space-y-1 max-h-40 overflow-y-auto">{[...(activeDraft.auditTrail || [])].reverse().map((event) => <li key={event.id} className="text-[10px] text-[#4B5563]">{formatShortDate(event.createdAt)} · {event.action} · {event.actorEmail || "Sesión local"} — {event.details}</li>)}</ol>
+                  <summary className="cursor-pointer text-xs font-medium text-[#374151]">Auditoría del escrito ({auditHistory.length || activeDraft.auditTrail?.length || 0})</summary>
+                  <ol className="mt-2 space-y-1 max-h-40 overflow-y-auto">{[...(auditHistory.length ? auditHistory : (activeDraft.auditTrail || []))].reverse().map((event) => <li key={event.id} className="text-[10px] text-[#4B5563]">{formatShortDate(event.createdAt)} · {event.action} · {event.actorEmail || "Sesión local"} — {event.details}</li>)}</ol>
                 </details>
               )}
             </div>
