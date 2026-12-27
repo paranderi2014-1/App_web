@@ -2,6 +2,7 @@ import { ai, cosineSimilarity } from "./gemini.ts";
 
 export const DOCUMENT_EMBEDDING_DIMENSIONS = 768;
 const MAX_CHUNKS = 30;
+const MAX_CASE_RETRIEVAL_CHUNKS = 240;
 const CHUNK_SIZE = 5200;
 const CHUNK_OVERLAP = 450;
 
@@ -93,7 +94,7 @@ export async function retrieveDocumentContext(
       chunk.embedding.length === DOCUMENT_EMBEDDING_DIMENSIONS &&
       chunk.embedding.every(Number.isFinite)
     )
-    .slice(0, MAX_CHUNKS);
+    .slice(0, MAX_CASE_RETRIEVAL_CHUNKS);
   if (usable.length === 0) return [];
   const response = await ai.models.embedContent({
     model: "gemini-embedding-2",
