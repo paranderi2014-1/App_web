@@ -313,7 +313,7 @@ export function analyzeLegalQueryIntent(query: string): LegalIntentAnalysis {
     pushUnique(recommendedSourceIds, "jem");
     pushUnique(recommendedSourceIds, "pj");
   }
-  if (/\b(universidad|universitario|una|consejo superior universitario|estatuto universitario|reglamento academico|cones|aneaes|educacion superior)\b/.test(q)) {
+  if (/\b(universidad|universitario|facultad|consejo superior universitario|estatuto universitario|reglamento academico|cones|aneaes|educacion superior)\b/.test(q)) {
     pushUnique(domains, "educacion_superior");
     pushUnique(recommendedSourceIds, "bacn");
     pushUnique(recommendedSourceIds, "gaceta_oficial");
