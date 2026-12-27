@@ -179,7 +179,7 @@ service cloud.firestore {
         && isValidString(data.text, 1, 6000)
         && isValidString(data.location, 1, 160)
         && data.embedding is list
-        && data.embedding.size() == 256
+        && data.embedding.size() == 768
         && data.embedding[0] is number
         && data.embedding[255] is number
         && data.createdAt is timestamp;
