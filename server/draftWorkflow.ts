@@ -393,9 +393,10 @@ export function registerDraftWorkflowRoutes(
         fail(res, 404, "DRAFT_NOT_FOUND", "No se encontró el escrito solicitado.");
         return;
       }
-      const [versionsSnap, auditSnap] = await Promise.all([
+      const [versionsSnap, auditSnap, legalAuditsSnap] = await Promise.all([
         ref.collection("versions").orderBy("versionNumber", "asc").limit(500).get(),
         ref.collection("workflowAudit").orderBy("createdAt", "asc").limit(1000).get(),
+        ref.collection("legalAudits").orderBy("createdAt", "asc").limit(200).get(),
       ]);
       const serialize = (value: DocumentData) => {
         const createdAt = typeof value.createdAt === "string"
@@ -415,9 +416,14 @@ export function registerDraftWorkflowRoutes(
       const serverAudit = auditSnap.docs.map((item) => ({ id: item.id, ...serialize(item.data()), source: "server" }));
       const auditById = new Map([...legacyAudit, ...serverAudit].map((item) => [item.id, item] as const));
       const combinedAudit = [...auditById.values()].sort((a, b) => String(a.createdAt || "").localeCompare(String(b.createdAt || "")));
+      const legalAudits = legalAuditsSnap.docs.map((item) => {
+        const data = serialize(item.data());
+        return { id: item.id, ...data, consultedAt: data.createdAt };
+      });
       res.json({
         versions: visibleVersions.map((item) => ({ id: item.id, ...serialize(item.data()), provenance: item.id.startsWith("server-v") ? (item.get("provenance") || "server") : "legacy_client_unverified" })),
         auditTrail: combinedAudit,
+        legalAudits,
         reviewStatus: snap.get("reviewStatus") || "draft",
         versionNumber: Number(snap.get("versionNumber") || 0),
         reviewReason: String(snap.get("reviewReason") || ""),
