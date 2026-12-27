@@ -13,12 +13,14 @@ import {
 import type {
   AuditLogEntry,
   MigrationReport,
+  OfficialSourceCatalogItem,
   Organization,
   OrgMember,
   OrgRole,
   PendingSyncOp,
   UsageSummary,
 } from "../types.ts";
+import { authenticatedFetch } from "../utils/api.ts";
 import {
   addOrganizationMember,
   createLawFirmOrganization,
@@ -90,6 +92,17 @@ export function AccountView({
   const [deleteBusy, setDeleteBusy] = useState(false);
   const [error, setError] = useState("");
   const [clearLocalOpen, setClearLocalOpen] = useState(false);
+  const [legalSources, setLegalSources] = useState<OfficialSourceCatalogItem[]>([]);
+  const [legalStats, setLegalStats] = useState<{
+    metadataCount: number;
+    cacheEntryCount: number;
+    staleCacheCount: number;
+    changedCacheCount: number;
+    traceCount: number;
+    autoVerifiedTraceCount: number;
+    conflictsDetectedTotal: number;
+  } | null>(null);
+  const [probingSources, setProbingSources] = useState(false);
 
   const localSummary = getLocalMigrationSummary();
   const activeOrganization = organizations.find((org) => org.id === activeOrgId);
@@ -133,6 +146,47 @@ export function AccountView({
       active = false;
     };
   }, [user, activeOrgId]);
+
+  useEffect(() => {
+    if (!user) {
+      setLegalSources([]);
+      setLegalStats(null);
+      return;
+    }
+    let active = true;
+    void (async () => {
+      try {
+        const res = await authenticatedFetch("/api/legal/trace/summary");
+        if (!res.ok) return;
+        const data = await res.json();
+        if (!active) return;
+        if (Array.isArray(data.sources)) setLegalSources(data.sources);
+        if (data.summary) setLegalStats(data.summary);
+      } catch {
+        // Non-blocking summary card
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [user]);
+
+  const handleProbeSources = async () => {
+    if (!user || probingSources) return;
+    setProbingSources(true);
+    try {
+      const res = await authenticatedFetch("/api/legal/sources/probe", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ forceRefresh: true }),
+      });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (Array.isArray(data.catalog)) setLegalSources(data.catalog);
+    } finally {
+      setProbingSources(false);
+    }
+  };
 
   const handleSaveName = async () => {
     if (!user || !displayName.trim()) return;
@@ -685,6 +739,72 @@ export function AccountView({
                 Eliminar mi cuenta y datos
               </button>
             </div>
+          </section>
+
+          {/* Official Legal Sources & Verification Traceability */}
+          <section className="bg-white border border-[#E5E7EB] p-6 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-base font-semibold text-[#111827]">
+                  Fuentes oficiales y trazabilidad jurídica
+                </h2>
+                <p className="text-xs text-[#6B7280] mt-0.5">
+                  Caché liviana de metadatos, detección de cambios y estado de los 8 portales oficiales de Paraguay.
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={probingSources}
+                onClick={() => void handleProbeSources()}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[#162B4D] border border-[#D1D5DB] hover:bg-[#F3F4F6] disabled:opacity-50 rounded-md cursor-pointer"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${probingSources ? "animate-spin" : ""}`} />
+                {probingSources ? "Comprobando..." : "Comprobar portales"}
+              </button>
+            </div>
+
+            {legalStats && (
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+                <div className="border border-[#E5E7EB] bg-[#F9FAFB] p-3">
+                  <p className="text-[#6B7280]">Normas con metadatos</p>
+                  <p className="mt-0.5 text-lg font-semibold font-mono text-[#111827]">{legalStats.metadataCount}</p>
+                </div>
+                <div className="border border-[#E5E7EB] bg-[#F9FAFB] p-3">
+                  <p className="text-[#6B7280]">Consultas trazadas</p>
+                  <p className="mt-0.5 text-lg font-semibold font-mono text-[#111827]">{legalStats.traceCount}</p>
+                </div>
+                <div className="border border-[#E5E7EB] bg-[#F9FAFB] p-3">
+                  <p className="text-[#6B7280]">Documentos en caché</p>
+                  <p className="mt-0.5 text-lg font-semibold font-mono text-[#111827]">{legalStats.cacheEntryCount}</p>
+                </div>
+                <div className="border border-[#E5E7EB] bg-[#F9FAFB] p-3">
+                  <p className="text-[#6B7280]">Alertas de cambio/conflicto</p>
+                  <p className="mt-0.5 text-lg font-semibold font-mono text-[#111827]">
+                    {legalStats.changedCacheCount + legalStats.conflictsDetectedTotal}
+                  </p>
+                </div>
+              </div>
+            )}
+
+            {legalSources.length > 0 && (
+              <div className="divide-y divide-[#E5E7EB] border border-[#E5E7EB]">
+                {legalSources.map((src) => (
+                  <div key={src.id} className="px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div className="min-w-0">
+                      <p className="font-medium text-[#111827] truncate">{src.label}</p>
+                      <p className="text-[11px] text-[#6B7280] truncate">{src.url}</p>
+                    </div>
+                    <span className="shrink-0 text-[11px] text-[#4B5563]">
+                      {src.health
+                        ? src.health.reachable
+                          ? `Accesible (HTTP ${src.health.httpStatus ?? "OK"} · ${src.health.responseMs ?? "—"} ms)`
+                          : "No disponible en último intento"
+                        : "Sin comprobación reciente"}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
           </section>
         </>
       )}

@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Edit2, ExternalLink, FileText, Search, Send, Trash2, Upload } from "lucide-react";
-import type { CustomSemanticDoc, DocumentQaEntry, SavedDocumentRecord } from "../types.ts";
+import type { CustomSemanticDoc, DocumentQaEntry, LegalTrace, SavedDocumentRecord } from "../types.ts";
 import { authenticatedFetch } from "../utils/api.ts";
 import { loadDocumentQa, saveDocumentQaEntry, uploadExpedienteFile } from "../utils/firestoreSync.ts";
 import { formatBytes, formatShortDate } from "../utils/storage.ts";
 import { ConfirmDialog } from "./ConfirmDialog.tsx";
 import { ExportButtons } from "./ExportButtons.tsx";
+import { LegalTracePanel } from "./LegalTracePanel.tsx";
 import { MarkdownContent } from "./MarkdownContent.tsx";
 
 interface DocumentsViewProps {
@@ -50,6 +51,7 @@ export function DocumentsView({
   const [deleteTarget, setDeleteTarget] = useState<SavedDocumentRecord | null>(null);
   const [renamingId, setRenamingId] = useState("");
   const [renameValue, setRenameValue] = useState("");
+  const [lastTrace, setLastTrace] = useState<LegalTrace | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const filteredDocs = useMemo(() => {
@@ -147,6 +149,7 @@ export function DocumentsView({
       onChangeDocs((prev) => [newRecord, ...prev]);
       onPersistDoc?.(newRecord);
       setActiveDocId(newRecord.id);
+      setLastTrace(data.legalTrace ?? null);
       setPrompt("");
     } catch (err: any) {
       setError(err?.message || "No se pudo analizar el documento.");
@@ -195,6 +198,7 @@ export function DocumentsView({
         createdAt: new Date().toISOString(),
       };
       setQaHistory((prev) => [...prev, entry]);
+      if (data.legalTrace) setLastTrace(data.legalTrace);
       setQuestion("");
 
       if (uid) {
@@ -573,6 +577,10 @@ export function DocumentsView({
                   </ul>
                 </div>
               </div>
+
+              {lastTrace && (
+                <LegalTracePanel trace={lastTrace} title="Verificación normativa de las citas del expediente" />
+              )}
 
               {/* Grounded follow-up Q&A (now persisted to Firestore subcollection!) */}
               <div className="border-t border-[#E5E7EB] pt-5 space-y-4">

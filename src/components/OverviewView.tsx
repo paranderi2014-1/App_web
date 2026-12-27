@@ -348,6 +348,28 @@ export function OverviewView({
           )}
         </div>
       </section>
+
+      <section className="border-t border-[#E5E7EB] pt-5 flex flex-wrap items-center justify-between gap-3 text-xs text-[#6B7280]">
+        <p>
+          Verificación jurídica dinámica activa: fuentes oficiales paraguayas (BACN, Gaceta Oficial, CSJ y PJ), control temporal y clasificación de vigencia.
+        </p>
+        <div className="flex items-center gap-4">
+          <button
+            type="button"
+            onClick={() => onNavigate("research")}
+            className="text-[#162B4D] hover:underline font-medium cursor-pointer"
+          >
+            Investigación y biblioteca
+          </button>
+          <button
+            type="button"
+            onClick={() => onNavigate("account")}
+            className="text-[#162B4D] hover:underline font-medium cursor-pointer"
+          >
+            Estado de fuentes
+          </button>
+        </div>
+      </section>
     </div>
   );
 }

@@ -10,11 +10,12 @@ import {
   Send,
   Trash2,
 } from "lucide-react";
-import type { ChatMessage, ChatThread, CitationSource, ServerCapabilities } from "../types.ts";
+import type { ChatMessage, ChatThread, CitationSource, LegalTrace, ServerCapabilities } from "../types.ts";
 import { authenticatedFetch } from "../utils/api.ts";
 import { formatShortDate } from "../utils/storage.ts";
 import { ConfirmDialog } from "./ConfirmDialog.tsx";
 import { ExportButtons } from "./ExportButtons.tsx";
+import { LegalTracePanel } from "./LegalTracePanel.tsx";
 import { MarkdownContent } from "./MarkdownContent.tsx";
 
 interface ChatViewProps {
@@ -253,6 +254,7 @@ export function ChatView({
     let accumulatedText = "";
     let accumulatedThought = "";
     let collectedSources: CitationSource[] = [];
+    let collectedTrace: LegalTrace | undefined;
 
     // Functional state update guarantees concurrent thread additions/deletions are NEVER clobbered
     const updateAssistant = () => {
@@ -269,6 +271,7 @@ export function ChatView({
                     content: accumulatedText,
                     thought: accumulatedThought || undefined,
                     sources: collectedSources.length > 0 ? collectedSources : undefined,
+                    legalTrace: collectedTrace,
                   }
                 : m
             ),
@@ -325,6 +328,9 @@ export function ChatView({
           } else if (eventType === "sources" && Array.isArray(payload.sources)) {
             collectedSources = payload.sources;
             updateAssistant();
+          } else if (eventType === "legal_trace" && payload.legalTrace) {
+            collectedTrace = payload.legalTrace as LegalTrace;
+            updateAssistant();
           } else if (eventType === "error") {
             throw new Error(payload.message || "Error al generar la respuesta.");
           }
@@ -347,6 +353,7 @@ export function ChatView({
                   content: accumulatedText,
                   thought: accumulatedThought || undefined,
                   sources: collectedSources.length > 0 ? collectedSources : undefined,
+                  legalTrace: collectedTrace,
                 }
               : m
           ),
@@ -535,7 +542,9 @@ export function ChatView({
                 className="rounded border-[#D1D5DB] text-[#162B4D]"
               />
               <Globe className="w-3.5 h-3.5 text-[#162B4D]" />
-              Web
+              <span title="La verificación normativa se activa automáticamente cuando la consulta lo requiere">
+                Web (auto)
+              </span>
             </label>
           </div>
         </div>
@@ -669,6 +678,10 @@ export function ChatView({
                           ))}
                         </div>
                       </div>
+                    )}
+
+                    {msg.legalTrace && (
+                      <LegalTracePanel trace={msg.legalTrace} compact />
                     )}
                   </>
                 ) : (
