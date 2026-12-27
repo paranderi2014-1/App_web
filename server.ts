@@ -696,6 +696,7 @@ app.post(
         (customPrompt ? `Enfoque solicitado por el usuario: ${customPrompt}\n` : "") +
         `Extrae toda la información clave en el formato JSON solicitado. No inventes datos que no figuren en el documento; si un campo no aparece, deja un arreglo vacío o indica "No especificado en el documento". ` +
         `Incluye extractoTexto como transcripción fiel del contenido legible, hasta 60000 caracteres, conservando títulos, encabezados y separaciones. En PDF, agrega marcadores de página únicamente cuando el número sea visible y verificable; nunca inventes páginas. ` +
+        `Para cada norma o resolución identificada, consulta Google Search y contrasta primero BACN, Gaceta Oficial, CSJ/Poder Judicial y el organismo público competente. Distingue el texto del expediente de la verificación jurídica externa; no uses blogs como autoridad. ` +
         `Si no puedes extraer texto con fiabilidad, devuelve extractoTexto como cadena vacía; no reconstruyas contenido ilegible.`;
 
       inputBlocks.push({ type: "text", text: analysisInstruction });
