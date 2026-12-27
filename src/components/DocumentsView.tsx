@@ -222,10 +222,20 @@ export function DocumentsView({
         throw new Error(data.error || "No se pudo responder la pregunta.");
       }
 
+      const sourceLinks = Array.isArray(data.sources)
+        ? data.sources
+            .filter((source: any) => typeof source?.url === "string" && /^https?:\/\//i.test(source.url))
+            .slice(0, 12)
+            .map((source: any) => `- [${String(source.title || "Fuente oficial").replace(/[\[\]]/g, "")}](${source.url})`)
+        : [];
+      const answerWithSources = [
+        String(data.answer || ""),
+        ...(sourceLinks.length > 0 ? ["", "Fuentes consultadas:", ...sourceLinks] : []),
+      ].join("\n");
       const entry: DocumentQaEntry = {
         id: `qa-${Date.now()}`,
         q: question.trim(),
-        a: data.answer,
+        a: answerWithSources,
         createdAt: new Date().toISOString(),
       };
       setQaHistory((prev) => [...prev, entry]);
