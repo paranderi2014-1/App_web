@@ -487,14 +487,14 @@ export function registerDraftWorkflowRoutes(
       const report = extractFullOutputText(interaction);
       const auditRef = ref.collection("legalAudits").doc();
       const consultedAt = new Date().toISOString();
-      const auditRecord = { versionNumber, contentHash, report, sources, sourceWarning, legalTrace: dynamic.legalTrace, policyVersion: LEGAL_SAFETY_POLICY_VERSION, actorUid: actor.uid, actorEmail: actor.email, actorRole: actor.orgRole, createdAt: FieldValue.serverTimestamp() };
+      const auditRecord = { versionNumber, contentHash, report, sources, sourceWarning, legalTrace: dynamic.legalTrace, auditMethod: "ai_assisted", model: "gemini-helium", policyVersion: LEGAL_SAFETY_POLICY_VERSION, actorUid: actor.uid, actorEmail: actor.email, actorRole: actor.orgRole, createdAt: FieldValue.serverTimestamp() };
       const batch = db().batch();
       batch.create(auditRef, auditRecord);
-      batch.set(ref, { latestAudit: { id: auditRef.id, versionNumber, contentHash, report, sources, sourceWarning, legalTrace: dynamic.legalTrace, policyVersion: LEGAL_SAFETY_POLICY_VERSION, consultedAt }, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+      batch.set(ref, { latestAudit: { id: auditRef.id, versionNumber, contentHash, report, sources, sourceWarning, legalTrace: dynamic.legalTrace, auditMethod: "ai_assisted", model: "gemini-helium", policyVersion: LEGAL_SAFETY_POLICY_VERSION, consultedAt }, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
       const eventRef = ref.collection("workflowAudit").doc();
       batch.create(eventRef, { action: "draft.legal_audit_completed", details: "Auditoría jurídica independiente de la versión " + versionNumber + ".", versionNumber, contentHash, actorUid: actor.uid, actorEmail: actor.email, actorName: actor.name || actor.email, actorRole: actor.orgRole, createdAt: FieldValue.serverTimestamp() });
       await batch.commit();
-      res.json({ ok: true, audit: { id: auditRef.id, versionNumber, contentHash, report, sources, sourceWarning, legalTrace: dynamic.legalTrace, policyVersion: LEGAL_SAFETY_POLICY_VERSION, consultedAt } });
+      res.json({ ok: true, audit: { id: auditRef.id, versionNumber, contentHash, report, sources, sourceWarning, legalTrace: dynamic.legalTrace, auditMethod: "ai_assisted", model: "gemini-helium", policyVersion: LEGAL_SAFETY_POLICY_VERSION, consultedAt } });
     } catch (error) {
       const err = error as Error & { status?: number; code?: string };
       fail(res, err.status || 503, err.code || "DRAFT_AUDIT_ERROR", err.message || "No se pudo completar la auditoría jurídica.");
