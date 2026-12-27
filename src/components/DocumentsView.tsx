@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Edit2, ExternalLink, FileText, Search, Send, Trash2, Upload } from "lucide-react";
+import { Edit2, ExternalLink, FileText, RefreshCw, Search, Send, Trash2, Upload } from "lucide-react";
 import type { CustomSemanticDoc, DocumentChunkRecord, DocumentQaEntry, LegalTrace, SavedDocumentRecord } from "../types.ts";
 import { loadDocumentChunks, saveDocumentChunks, saveUserDocument } from "../utils/firestoreSync.ts";
 import { authenticatedFetch } from "../utils/api.ts";
@@ -42,6 +42,7 @@ export function DocumentsView({
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [prompt, setPrompt] = useState("");
   const [analyzing, setAnalyzing] = useState(false);
+  const [reindexing, setReindexing] = useState(false);
   const [error, setError] = useState("");
   const [activeDocId, setActiveDocId] = useState<string>(docs[0]?.id ?? "");
   const [question, setQuestion] = useState("");
@@ -198,6 +199,51 @@ export function DocumentsView({
       setError(err?.message || "No se pudo analizar el documento.");
     } finally {
       setAnalyzing(false);
+    }
+  };
+
+  const handleReindex = async () => {
+    if (!activeDoc || !uid) {
+      setError("No se pudo identificar el expediente o la sesión del usuario.");
+      return;
+    }
+    if (!selectedFile) {
+      fileInputRef.current?.click();
+      return;
+    }
+    const normalizedName = (name: string) => name.replace(/[^a-zA-Z0-9._-]/g, "_").slice(0, 120);
+    if (normalizedName(selectedFile.name) !== activeDoc.fileName) {
+      setError("El archivo seleccionado no coincide con el original del expediente activo. Selecciona el archivo original correcto.");
+      return;
+    }
+    setReindexing(true);
+    setError("");
+    try {
+      const formData = new FormData();
+      formData.append("file", selectedFile);
+      const response = await authenticatedFetch("/api/documents/reindex", { method: "POST", body: formData });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "No se pudo reconstruir el índice documental.");
+      const chunks = Array.isArray(data.chunks) ? data.chunks as DocumentChunkRecord[] : [];
+      if (chunks.length === 0) throw new Error("El servidor no devolvió fragmentos documentales.");
+      // Replace the previous index only after extraction and embedding have completed.
+      await saveDocumentChunks(uid, activeDoc.id, chunks, orgId);
+      const updatedDoc: SavedDocumentRecord = {
+        ...activeDoc,
+        extractedTextPreview: String(data.extractedTextPreview || activeDoc.extractedTextPreview || ""),
+        chunkCount: Number(data.chunkCount || chunks.length),
+        indexedAt: String(data.indexedAt || new Date().toISOString()),
+        extractionStatus: data.extractionStatus === "partial" ? "partial" : "complete",
+      };
+      if (onPersistDoc) await onPersistDoc(updatedDoc);
+      else await saveUserDocument(uid, updatedDoc, orgId);
+      onChangeDocs((prev) => prev.map((item) => item.id === updatedDoc.id ? updatedDoc : item));
+      setIndexedNotice(`Índice RAG reconstruido: ${updatedDoc.chunkCount} fragmentos disponibles para este expediente.`);
+      setTimeout(() => setIndexedNotice(""), 6000);
+    } catch (err: any) {
+      setError(err?.message || "No se pudo reconstruir el índice. El índice anterior se conserva si la operación no llegó a persistirse.");
+    } finally {
+      setReindexing(false);
     }
   };
 
@@ -553,8 +599,18 @@ export function DocumentsView({
                   />
                   <span className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[#374151] border border-[#D1D5DB] rounded-md whitespace-nowrap shrink-0">
                     <Search className="w-3.5 h-3.5" />
-                    {activeDoc.chunkCount ? `RAG activo · ${activeDoc.chunkCount} fragmentos` : "Sin índice RAG · volver a cargar original"}
+                    {activeDoc.chunkCount ? `RAG activo · ${activeDoc.chunkCount} fragmentos` : "Sin índice RAG"}
                   </span>
+                  <button
+                    type="button"
+                    disabled={reindexing || analyzing}
+                    onClick={() => void handleReindex()}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[#162B4D] border border-[#C7D2E0] hover:bg-[#F3F6FA] disabled:opacity-50 rounded-md cursor-pointer"
+                    title={selectedFile ? "Reconstruir el índice con el archivo original seleccionado" : "Seleccionar el archivo original para reconstruir el índice"}
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${reindexing ? "animate-spin" : ""}`} />
+                    {reindexing ? "Reindexando..." : selectedFile ? "Reindexar original" : "Reindexar"}
+                  </button>
                 </div>
               </div>
 
