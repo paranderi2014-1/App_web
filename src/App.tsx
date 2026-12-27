@@ -76,7 +76,6 @@ import {
   deleteUserChat,
   deleteUserCorpusItem,
   deleteUserDocument,
-  deleteUserDraft,
   deleteUserResearch,
   deleteUserVisual,
   deleteUserVoiceSession,
@@ -375,9 +374,12 @@ export default function App() {
         if (!response.ok) throw new Error(result.error || "No se pudo sincronizar el flujo del escrito.");
         return;
       }
-      case "draft_delete":
-        await deleteUserDraft(op.uid, op.entityId);
+      case "draft_delete": {
+        const response = await authenticatedFetch("/api/drafts/" + encodeURIComponent(op.entityId) + "/workflow", { method: "DELETE" });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error || "No se pudo eliminar el escrito y su historial.");
         return;
+      }
       case "corpus":
         await saveUserCorpusItem(op.uid, op.payload as CustomSemanticDoc, op.orgId);
         return;
@@ -1303,7 +1305,11 @@ export default function App() {
                             uid: user.uid,
                             orgId: resolvedOrg,
                           },
-                          () => deleteUserDraft(user.uid, id),
+                          async () => {
+                            const response = await authenticatedFetch("/api/drafts/" + encodeURIComponent(id) + "/workflow", { method: "DELETE" });
+                            const result = await response.json();
+                            if (!response.ok) throw new Error(result.error || "No se pudo eliminar el escrito y su historial.");
+                          },
                           {
                             action: "draft.delete",
                             resourceType: "draft",
