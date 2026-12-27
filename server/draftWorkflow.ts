@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { getApp } from "firebase-admin/app";
 import { FieldValue, getFirestore } from "firebase-admin/firestore";
 import type { Express, Request, RequestHandler, Response } from "express";
+import type { DocumentData, DocumentReference, Transaction } from "firebase-admin/firestore";
 import { z } from "zod";
 import { ai, extractFullOutputText, extractSources } from "./gemini.ts";
 import { isOfficialParaguayLegalSource } from "./legalSources.ts";
@@ -52,8 +53,8 @@ function fail(res: Response, status: number, code: string, error: string) {
 }
 
 function appendAudit(
-  tx: FirebaseFirestore.Transaction,
-  draftRef: FirebaseFirestore.DocumentReference,
+  tx: Transaction,
+  draftRef: DocumentReference<DocumentData>,
   actor: AuthenticatedUser,
   action: string,
   details: string,
@@ -76,7 +77,7 @@ function appendAudit(
 
 function requireOwnedDraft(
   actor: AuthenticatedUser,
-  data: FirebaseFirestore.DocumentData | undefined
+  data: DocumentData | undefined
 ): boolean {
   return Boolean(data && data.ownerId === actor.uid && data.orgId === actor.orgId);
 }
@@ -316,7 +317,7 @@ export function registerDraftWorkflowRoutes(
         ref.collection("versions").orderBy("versionNumber", "asc").limit(500).get(),
         ref.collection("workflowAudit").orderBy("createdAt", "asc").limit(1000).get(),
       ]);
-      const serialize = (value: FirebaseFirestore.DocumentData) => {
+      const serialize = (value: DocumentData) => {
         const createdAt = value.createdAt?.toDate?.()?.toISOString?.() || null;
         return { ...value, createdAt };
       };
@@ -347,6 +348,9 @@ export function registerDraftWorkflowRoutes(
       const content = String(current?.content || "");
       if (!content.trim() || versionNumber < 1) { fail(res, 409, "DRAFT_NOT_READY_FOR_AUDIT", "Guarda una versión completa antes de solicitar la auditoría."); return; }
       const contentHash = String(current?.contentHash || hashContent(content));
+      const versionRef = ref.collection("versions").doc(String(versionNumber).padStart(6, "0"));
+      const versionSnap = await versionRef.get();
+      if (!versionSnap.exists || String(versionSnap.get("contentHash") || "") !== contentHash) { fail(res, 409, "DRAFT_AUDIT_VERSION_MISMATCH", "La versión que se auditará no coincide con el historial íntegro."); return; }
       const dynamic = await prepareDynamicLegalContext(
         String(current?.docType || "") + " " + String(current?.title || "") + " " + content.slice(0, 14000),
         { module: "drafts_audit", uid: actor.uid, enableLiveProbe: true, webSearchSupported: true, maxProbeSources: 5 }
