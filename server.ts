@@ -787,6 +787,10 @@ app.post(
         }
       );
 
+      const analysisSources = extractSources(interaction).map((source) => ({
+        ...source,
+        hierarchy: classifySourceHierarchy(source.url),
+      }));
       res.json({
         fileName: validation.safeName,
         mimeType: validation.standardMime,
@@ -796,6 +800,7 @@ app.post(
         documentText: (extractedText || (typeof analysis.extractoTexto === "string" ? analysis.extractoTexto : "")).slice(0, 60000),
         extractionStatus: (extractedText || (typeof analysis.extractoTexto === "string" && analysis.extractoTexto.trim())) ? ((extractedText || analysis.extractoTexto).length >= 60000 ? "partial" : "complete") : "unavailable",
         legalTrace: dynamic.legalTrace,
+        sources: analysisSources,
       });
     } catch (err: any) {
       if (
