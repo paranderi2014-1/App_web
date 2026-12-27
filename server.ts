@@ -880,7 +880,7 @@ app.post(
     try {
       const inputBlocks: any[] = [];
       if (documentContext) {
-        inputBlocks.push({ type: "text", text: "METADATOS Y ANÁLISIS DEL EXPEDIENTE:\\n" + documentContext });
+        inputBlocks.push({ type: "text", text: "METADATOS Y ANÁLISIS DEL EXPEDIENTE:\n" + documentContext });
       }
       if (documentChunks.length > 0) {
         const rankedChunks = await retrieveDocumentContext(question, documentChunks, 8);
@@ -931,7 +931,7 @@ app.post(
         text: `Responde de forma fundamentada y estrictamente basada en el documento adjunto. Si la respuesta no surge del documento, acláralo.\n\nPregunta: ${question}`,
       });
 
-      const dynamic = await prepareDynamicLegalContext(question, {
+      const dynamic = await prepareDynamicLegalContext(`${question}\n${documentContext}`.slice(0, 12000), {
         module: "documents_ask",
         uid: req.authUser?.uid,
         enableLiveProbe: true,
