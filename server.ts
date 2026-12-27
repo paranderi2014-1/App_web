@@ -901,26 +901,37 @@ app.post("/api/drafts/generate", requireAuth, heavyAiLimiter, async (req, res) =
         module: "drafts_generate",
         uid: req.authUser?.uid,
         enableLiveProbe: !fastMode,
-        webSearchSupported: false,
+        webSearchSupported: !fastMode,
         maxProbeSources: 2,
       }
     );
-    const interaction = await ai.interactions.create({
+    const autoWebSearch = dynamic.intent.needsLiveVerification && !fastMode;
+    const requestPayload: Record<string, unknown> = {
       model: chosenModel,
       input: prompt,
       system_instruction:
         "Eres un abogado y escribano público redactor en Paraguay. Producirás documentos jurídicos formales, listos para revisión profesional, respetando la terminología judicial paraguaya (Excmo., S.S., C.I. N°, RUC, etc.). No inventes números de ley ni artículos: cita solo normas verificables y usa [VERIFICAR NORMA] cuando requiera contraste oficial en BACN/Gaceta Oficial/CSJ.\n\n" +
         buildLegalSafetyRulesBlock("full") +
         "\n\n" +
-        dynamic.promptContext,
+        dynamic.promptContext +
+        (autoWebSearch
+          ? "\n\nBÚSQUEDA JURÍDICA WEB ACTIVA: consulta y contrasta la normativa paraguaya en fuentes oficiales; prioriza BACN, Gaceta Oficial, CSJ y Poder Judicial. Cita enlaces directos y no atribuyas vigencia si no está comprobada."
+          : "\n\nMODO RÁPIDO: la búsqueda web está desactivada. No afirmes haber verificado vigencia o jurisprudencia actual; marca los puntos no comprobados como [no_comprobada] o [VERIFICAR NORMA]."),
       generation_config: fastMode ? { thinking_level: "minimal" } : undefined,
       store: false,
-    });
+    };
+    if (autoWebSearch) requestPayload.tools = [{ type: "google_search" }];
+    const interaction = await ai.interactions.create(requestPayload as any);
+    const sources = extractSources(interaction);
 
     res.json({
       draft: extractFullOutputText(interaction),
       model: chosenModel,
-      legalTrace: dynamic.legalTrace,
+      sources,
+      legalTrace: {
+        ...dynamic.legalTrace,
+        autoSearchActivated: autoWebSearch,
+      },
     });
   } catch (err) {
     const formatted = formatGeminiError(err);
