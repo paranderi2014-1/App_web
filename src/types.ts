@@ -351,6 +351,7 @@ export interface SavedDraft {
   ownerId?: string;
   orgId?: string;
   versionNumber?: number;
+  contentHash?: string;
   versions?: DraftVersion[];
   reviewStatus?: DraftReviewStatus;
   approval?: DraftApproval;
