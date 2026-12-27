@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Check, Copy, Search, Trash2 } from "lucide-react";
-import type { CitationSource, DraftAuditEvent, DraftVersion, LegalTrace, SavedDraft } from "../types.ts";
+import type { CitationSource, DraftAuditEvent, DraftLegalAudit, DraftVersion, LegalTrace, SavedDraft } from "../types.ts";
 import { authenticatedFetch } from "../utils/api.ts";
 import { formatShortDate } from "../utils/storage.ts";
 import { ConfirmDialog } from "./ConfirmDialog.tsx";
@@ -13,7 +13,7 @@ interface DraftsViewProps {
   onChangeDrafts: (drafts: SavedDraft[] | ((prev: SavedDraft[]) => SavedDraft[])) => void;
   initialContent?: { title: string; content: string } | null;
   onClearInitial?: () => void;
-  onPersistDraft?: (draft: SavedDraft) => void;
+  onPersistDraft?: (draft: SavedDraft) => void | Promise<void>;
   onDeleteDraft?: (draftId: string) => void;
   onLoadMore?: () => void;
   hasMore?: boolean;
@@ -86,6 +86,11 @@ export function DraftsView({
   const [lastSources, setLastSources] = useState<CitationSource[]>([]);
   const [approvalConfirmed, setApprovalConfirmed] = useState(false);
   const [approvalRegistration, setApprovalRegistration] = useState("");
+  const [reviewReason, setReviewReason] = useState("");
+  const [workflowBusy, setWorkflowBusy] = useState(false);
+  const [auditing, setAuditing] = useState(false);
+  const [auditError, setAuditError] = useState("");
+  const [auditReport, setAuditReport] = useState<DraftLegalAudit | null>(null);
   const [versionHistory, setVersionHistory] = useState<DraftVersion[]>([]);
   const activeDraft = drafts.find((draft) => draft.id === activeDraftId) ?? null;
   const activeStatus = activeDraft?.reviewStatus ?? "draft";
@@ -236,7 +241,7 @@ export function DraftsView({
         }
         nextVersion = Math.max(nextVersion, nextVersions[nextVersions.length - 1]?.versionNumber || 0) + 1;
         nextVersions.push(makeVersion({ title: nextTitle, docType: existing?.docType || docType, city: existing?.city || city, content: editorText }, nextVersion, "Edición manual del profesional."));
-        nextVersions = nextVersions.slice(-8);
+        setVersionHistory(nextVersions);
       }
       const audit = makeAuditEvent(contentChanged ? "draft.version_created" : "draft.saved", contentChanged ? "Se guardó una nueva versión del escrito." : "Se guardaron los metadatos del escrito.");
       const updatedDraft: SavedDraft = {
@@ -253,7 +258,7 @@ export function DraftsView({
         reviewStatus: contentChanged ? "draft" : (existing?.reviewStatus || "draft"),
         approval: contentChanged ? undefined : existing?.approval,
         sourceWarning: contentChanged ? "Esta versión fue modificada manualmente; las fuentes de la generación original no acreditan la verificación de los cambios. Requiere revisión jurídica." : existing?.sourceWarning,
-        auditTrail: [...(existing?.auditTrail || []), audit].slice(-40),
+        auditTrail: [...(existing?.auditTrail || []), audit],
       };
       onChangeDrafts((prev) => prev.map((d) => (d.id === activeDraftId ? updatedDraft : d)));
       onPersistDraft?.(updatedDraft);
@@ -295,32 +300,160 @@ export function DraftsView({
   };
 
 
-  const handleSubmitForApproval = () => {
-    if (!activeDraft || !editorText.trim()) return;
-    const changed = activeDraft.content !== editorText || activeDraft.title !== (title.trim() || activeDraft.title);
-    let versionNumber = activeDraft.versionNumber || activeDraft.versions?.length || 1;
-    let versions = [...(activeDraft.versions || [])];
-    if (changed) {
-      if (versions.length === 0 && activeDraft.content) versions.push(makeVersion(activeDraft, versionNumber, "Versión anterior preservada antes de remitir a aprobación."));
-      versionNumber = Math.max(versionNumber, versions[versions.length - 1]?.versionNumber || 0) + 1;
-      versions.push(makeVersion({ title, docType: activeDraft.docType, city: activeDraft.city, content: editorText }, versionNumber, "Cambios guardados al remitir a aprobación."));
-      versions = versions.slice(-8);
-    }
-    const audit = makeAuditEvent("draft.submitted_for_approval", "El escrito fue remitido a revisión y aprobación profesional.");
-    persistWorkflowChange({ ...activeDraft, title: title.trim() || activeDraft.title, content: editorText, versionNumber, versions, reviewStatus: "pending_approval", approval: undefined, sourceWarning: changed ? "Se modificó el texto al remitirlo a aprobación; verificar nuevamente las citas y fuentes jurídicas." : activeDraft.sourceWarning, auditTrail: [...(activeDraft.auditTrail || []), audit].slice(-40), updatedAt: new Date().toISOString() }, audit.action, audit.details);
+  const callWorkflowApi = async (path: string, payload?: Record<string, unknown>) => {
+    const res = await authenticatedFetch(path, {
+      method: payload ? "POST" : "GET",
+      headers: payload ? { "Content-Type": "application/json" } : undefined,
+      body: payload ? JSON.stringify(payload) : undefined,
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || "No se pudo completar la operación del flujo de escritos.");
+    return data;
   };
 
-  const handleApprove = () => {
-    if (!activeDraft || activeStatus !== "pending_approval" || activeDraft.content !== editorText || !actor?.uid || !actor.emailVerified || !approvalConfirmed || !approvalRegistration.trim()) return;
-    const declaration = "Declaro que revisé integralmente el contenido, los hechos, la prueba, las citas normativas y jurisprudenciales, la competencia, la pretensión y el petitorio; asumo la responsabilidad profesional por esta versión.";
-    const audit = makeAuditEvent("draft.approval_declared", "Aprobación profesional declarada de la versión " + (activeDraft.versionNumber || 1) + ".");
-    persistWorkflowChange({ ...activeDraft, content: editorText, reviewStatus: "approved", approval: { approvedAt: new Date().toISOString(), approvedByUid: actor.uid, approvedByEmail: actor.email, approvedByName: actor.displayName || actor.email, professionalRegistration: approvalRegistration.trim(), declaration, versionNumber: activeDraft.versionNumber || 1 }, auditTrail: [...(activeDraft.auditTrail || []), audit].slice(-40), updatedAt: new Date().toISOString() }, audit.action, audit.details);
-    setApprovalConfirmed(false);
+  const handleSubmitForApproval = async () => {
+    if (!activeDraft || !editorText.trim() || workflowBusy) return;
+    setWorkflowBusy(true);
+    setError("");
+    try {
+      const changed = activeDraft.content !== editorText || activeDraft.title !== (title.trim() || activeDraft.title);
+      let versionNumber = Number(activeDraft.versionNumber || 1);
+      const versions = [...(versionHistory.length ? versionHistory : (activeDraft.versions || []))];
+      if (changed) {
+        versionNumber += 1;
+        versions.push(makeVersion(
+          { title: title.trim() || activeDraft.title, docType: activeDraft.docType, city: activeDraft.city, content: editorText },
+          versionNumber,
+          "Cambios guardados al remitir a aprobación."
+        ));
+      }
+      const updated: SavedDraft = {
+        ...activeDraft,
+        title: title.trim() || activeDraft.title,
+        content: editorText,
+        versionNumber,
+        versions,
+        reviewStatus: "draft",
+        approval: undefined,
+        sourceWarning: changed ? "Se modificó el texto al remitirlo a aprobación; la auditoría jurídica debe repetirse sobre esta versión." : activeDraft.sourceWarning,
+        updatedAt: new Date().toISOString(),
+      };
+      await onPersistDraft?.(updated);
+      await callWorkflowApi(`/api/drafts/${encodeURIComponent(activeDraft.id)}/workflow/submit`, { versionNumber });
+      const pending = { ...updated, reviewStatus: "pending_approval" as const };
+      onChangeDrafts((prev) => prev.map((item) => item.id === pending.id ? pending : item));
+      setVersionHistory(versions);
+      setApprovalConfirmed(false);
+      onAuditEvent?.("draft.submitted_for_approval", "El escrito fue remitido a revisión profesional, con versión identificada.", pending.id);
+    } catch (err: any) {
+      setError(err?.message || "No se pudo remitir el escrito a aprobación.");
+    } finally {
+      setWorkflowBusy(false);
+    }
   };
-const handleRequestChanges = () => {
-    if (!activeDraft) return;
-    const audit = makeAuditEvent("draft.changes_requested", "Se solicitaron modificaciones antes de aprobar el escrito.");
-    persistWorkflowChange({ ...activeDraft, reviewStatus: "changes_requested", approval: undefined, auditTrail: [...(activeDraft.auditTrail || []), audit].slice(-40), updatedAt: new Date().toISOString() }, audit.action, audit.details);
+
+  const handleApprove = async () => {
+    if (!activeDraft || activeStatus !== "pending_approval" || activeDraft.content !== editorText || !actor?.uid || !actor.emailVerified || !approvalConfirmed || !approvalRegistration.trim() || workflowBusy) return;
+    setWorkflowBusy(true);
+    setError("");
+    const declaration = "Declaro que revisé integralmente el contenido, los hechos, la prueba, las citas normativas y jurisprudenciales, la competencia, la pretensión y el petitorio; asumo la responsabilidad profesional por esta versión.";
+    try {
+      await callWorkflowApi(`/api/drafts/${encodeURIComponent(activeDraft.id)}/workflow/decision`, {
+        decision: "approved",
+        versionNumber: activeDraft.versionNumber || 1,
+        professionalRegistration: approvalRegistration.trim(),
+        declaration,
+      });
+      const audit = makeAuditEvent("draft.approved", "Aprobación profesional declarada de la versión " + (activeDraft.versionNumber || 1) + ".");
+      const updated: SavedDraft = {
+        ...activeDraft,
+        reviewStatus: "approved",
+        approval: {
+          approvedAt: new Date().toISOString(),
+          approvedByUid: actor.uid,
+          approvedByEmail: actor.email,
+          approvedByName: actor.displayName || actor.email,
+          professionalRegistration: approvalRegistration.trim(),
+          registrationVerification: "declarada_no_verificada",
+          declaration,
+          versionNumber: activeDraft.versionNumber || 1,
+        },
+        auditTrail: [...(activeDraft.auditTrail || []), audit],
+        updatedAt: new Date().toISOString(),
+      };
+      onChangeDrafts((prev) => prev.map((item) => item.id === updated.id ? updated : item));
+      onAuditEvent?.(audit.action, audit.details, updated.id);
+      setApprovalConfirmed(false);
+    } catch (err: any) {
+      setError(err?.message || "No se pudo registrar la aprobación profesional.");
+    } finally {
+      setWorkflowBusy(false);
+    }
+  };
+
+  const handleRequestChanges = async () => {
+    if (!activeDraft || activeStatus !== "pending_approval" || reviewReason.trim().length < 10 || workflowBusy) return;
+    setWorkflowBusy(true);
+    setError("");
+    try {
+      await callWorkflowApi(`/api/drafts/${encodeURIComponent(activeDraft.id)}/workflow/decision`, {
+        decision: "changes_requested",
+        versionNumber: activeDraft.versionNumber || 1,
+        reason: reviewReason.trim(),
+      });
+      const audit = makeAuditEvent("draft.changes_requested", reviewReason.trim());
+      const updated = { ...activeDraft, reviewStatus: "changes_requested" as const, reviewReason: reviewReason.trim(), approval: undefined, auditTrail: [...(activeDraft.auditTrail || []), audit], updatedAt: new Date().toISOString() };
+      onChangeDrafts((prev) => prev.map((item) => item.id === updated.id ? updated : item));
+      onAuditEvent?.(audit.action, audit.details, updated.id);
+      setReviewReason("");
+    } catch (err: any) {
+      setError(err?.message || "No se pudo registrar la solicitud de modificaciones.");
+    } finally {
+      setWorkflowBusy(false);
+    }
+  };
+
+  const handleReject = async () => {
+    if (!activeDraft || activeStatus !== "pending_approval" || reviewReason.trim().length < 10 || workflowBusy) return;
+    setWorkflowBusy(true);
+    setError("");
+    try {
+      await callWorkflowApi(`/api/drafts/${encodeURIComponent(activeDraft.id)}/workflow/decision`, {
+        decision: "rejected",
+        versionNumber: activeDraft.versionNumber || 1,
+        reason: reviewReason.trim(),
+      });
+      const audit = makeAuditEvent("draft.rejected", reviewReason.trim());
+      const updated = { ...activeDraft, reviewStatus: "rejected" as const, reviewReason: reviewReason.trim(), approval: undefined, auditTrail: [...(activeDraft.auditTrail || []), audit], updatedAt: new Date().toISOString() };
+      onChangeDrafts((prev) => prev.map((item) => item.id === updated.id ? updated : item));
+      onAuditEvent?.(audit.action, audit.details, updated.id);
+      setReviewReason("");
+    } catch (err: any) {
+      setError(err?.message || "No se pudo registrar el rechazo.");
+    } finally {
+      setWorkflowBusy(false);
+    }
+  };
+
+  const handleRunAudit = async () => {
+    if (!activeDraft || !editorText.trim() || editorText !== activeDraft.content || auditing) {
+      setAuditError("Guarda primero la versión que deseas auditar.");
+      return;
+    }
+    setAuditing(true);
+    setAuditError("");
+    try {
+      const data = await callWorkflowApi(`/api/drafts/${encodeURIComponent(activeDraft.id)}/workflow/audit`, {});
+      const audit = data.audit as DraftLegalAudit;
+      setAuditReport(audit);
+      onChangeDrafts((prev) => prev.map((item) => item.id === activeDraft.id ? { ...item, latestAudit: audit } : item));
+      setLastTrace((audit as any).legalTrace ?? null);
+      onAuditEvent?.("draft.legal_audit_completed", "Auditoría jurídica independiente de la versión " + audit.versionNumber + ".", activeDraft.id);
+    } catch (err: any) {
+      setAuditError(err?.message || "No se pudo completar la auditoría jurídica.");
+    } finally {
+      setAuditing(false);
+    }
   };
 
   const handleRestoreVersion = (version: DraftVersion) => {
@@ -328,7 +461,7 @@ const handleRequestChanges = () => {
     const nextNumber = (activeDraft.versionNumber || 0) + 1;
     const restored = { title: version.title, docType: version.docType, city: version.city, content: version.content };
     const audit = makeAuditEvent("draft.version_restored", "Se restauró la versión " + version.versionNumber + "; se creó la versión " + nextNumber + ".");
-    const updated: SavedDraft = { ...activeDraft, ...restored, versionNumber: nextNumber, versions: [...(activeDraft.versions || []), makeVersion(restored, nextNumber, "Restauración de la versión " + version.versionNumber + ".")].slice(-8), reviewStatus: "draft", approval: undefined, sourceWarning: "Se restauró una versión histórica. Verificar nuevamente vigencia normativa y fuentes antes de aprobar.", auditTrail: [...(activeDraft.auditTrail || []), audit].slice(-40), updatedAt: new Date().toISOString() };
+    const updated: SavedDraft = { ...activeDraft, ...restored, versionNumber: nextNumber, versions: [...(versionHistory.length ? versionHistory : (activeDraft.versions || [])), makeVersion(restored, nextNumber, "Restauración de la versión " + version.versionNumber + ".")], reviewStatus: "draft", approval: undefined, sourceWarning: "Se restauró una versión histórica. Verificar nuevamente vigencia normativa y fuentes antes de aprobar.", auditTrail: [...(activeDraft.auditTrail || []), audit], updatedAt: new Date().toISOString() };
     setTitle(restored.title);
     setEditorText(restored.content);
     setLastTrace(null);
@@ -610,14 +743,15 @@ const handleRequestChanges = () => {
                   <p className="text-[11px] text-[#6B7280]">Versión {activeDraft.versionNumber || 1} · {versionHistory.length || activeDraft.versions?.length || 0} versiones conservadas</p>
                 </div>
                 <span className="text-[11px] font-semibold px-2.5 py-1 rounded-full border border-[#D1D5DB] bg-white text-[#374151]">
-                  {activeStatus === "approved" ? "Aprobación profesional declarada" : activeStatus === "pending_approval" ? "Pendiente de aprobación" : activeStatus === "changes_requested" ? "Requiere modificaciones" : "Borrador en edición"}
+                  {activeStatus === "approved" ? "Aprobación profesional declarada" : activeStatus === "pending_approval" ? "Pendiente de aprobación" : activeStatus === "changes_requested" ? "Requiere modificaciones" : activeStatus === "rejected" ? "Rechazado" : "Borrador en edición"}
                 </span>
               </div>
               <div className="flex flex-wrap gap-2">
-                <button type="button" onClick={handleSubmitForApproval} disabled={!editorText.trim() || activeStatus === "approved"} className="px-3 py-1.5 text-xs border border-[#D1D5DB] bg-white rounded-md disabled:opacity-50">Remitir a aprobación</button>
-                <button type="button" onClick={handleRequestChanges} disabled={!actor?.uid || activeStatus === "draft"} className="px-3 py-1.5 text-xs border border-[#D1D5DB] bg-white rounded-md disabled:opacity-50">Solicitar modificaciones</button>
+                <button type="button" onClick={() => void handleSubmitForApproval()} disabled={!editorText.trim() || activeStatus === "approved" || activeStatus === "pending_approval" || workflowBusy} className="px-3 py-1.5 text-xs border border-[#D1D5DB] bg-white rounded-md disabled:opacity-50">Remitir a aprobación</button>
+                <button type="button" onClick={() => void handleRequestChanges()} disabled={!actor?.uid || activeStatus !== "pending_approval" || reviewReason.trim().length < 10 || workflowBusy} className="px-3 py-1.5 text-xs border border-[#D1D5DB] bg-white rounded-md disabled:opacity-50">Solicitar modificaciones</button>
+                <button type="button" onClick={() => void handleRunAudit()} disabled={auditing || !activeDraft || editorText !== activeDraft.content} className="px-3 py-1.5 text-xs border border-[#D1D5DB] bg-white rounded-md disabled:opacity-50">{auditing ? "Auditando..." : "Auditar versión"}</button>
               </div>
-              {activeStatus !== "approved" && (
+              {activeStatus === "pending_approval" && (
                 <div className="space-y-2 border-t border-[#E5E7EB] pt-3">
                   <label className="block text-[11px] font-medium text-[#374151]">Matrícula profesional (CSJ)
                     <input value={approvalRegistration} onChange={(e) => setApprovalRegistration(e.target.value)} placeholder="Número de matrícula del profesional aprobante" className="mt-1 w-full border border-[#D1D5DB] bg-white rounded-md px-3 py-2 text-xs" />
@@ -626,12 +760,27 @@ const handleRequestChanges = () => {
                     <input type="checkbox" checked={approvalConfirmed} onChange={(e) => setApprovalConfirmed(e.target.checked)} className="mt-0.5" />
                     Declaro que revisé integralmente esta versión y asumo la responsabilidad profesional por su contenido, hechos, pruebas, citas y petitorio.
                   </label>
-                  <button type="button" onClick={handleApprove} disabled={!actor?.uid || !actor.emailVerified || !approvalConfirmed || !approvalRegistration.trim() || !editorText.trim() || activeStatus !== "pending_approval"} className="px-3 py-1.5 text-xs font-semibold text-white bg-[#162B4D] rounded-md disabled:opacity-40">Aprobar versión actual</button>
+                  <button type="button" onClick={() => void handleApprove()} disabled={!actor?.uid || !actor.emailVerified || !approvalConfirmed || !approvalRegistration.trim() || !editorText.trim() || activeStatus !== "pending_approval" || workflowBusy} className="px-3 py-1.5 text-xs font-semibold text-white bg-[#162B4D] rounded-md disabled:opacity-40">Aprobar versión actual</button>
                   {!actor?.emailVerified && <p className="text-[10px] text-[#6B7280]">La aprobación requiere una sesión autenticada con correo verificado.</p>}
-                  <p className="text-[10px] text-[#6B7280]">El sistema registra la matrícula declarada, pero no verifica automáticamente la habilitación profesional ante la CSJ.</p>
+                  <p className="text-[10px] text-[#6B7280]">La matrícula se registra como declaración; el sistema no verifica automáticamente la habilitación ante la CSJ.</p>
+                  <label className="block text-[11px] font-medium text-[#374151]">Motivo de observación o rechazo (mínimo 10 caracteres)
+                    <textarea value={reviewReason} onChange={(e) => setReviewReason(e.target.value)} rows={2} className="mt-1 w-full border border-[#D1D5DB] bg-white rounded-md px-3 py-2 text-xs" placeholder="Explica concretamente qué debe corregirse o por qué se rechaza." />
+                  </label>
+                  <button type="button" onClick={() => void handleReject()} disabled={reviewReason.trim().length < 10 || workflowBusy} className="px-3 py-1.5 text-xs border border-[#D1D5DB] text-[#9E1B32] rounded-md disabled:opacity-40">Rechazar con motivo</button>
                 </div>
               )}
               {activeDraft.sourceWarning && <p className="text-[11px] text-[#8A4B08]">{activeDraft.sourceWarning}</p>}
+              {activeDraft.reviewReason && <p className="text-[11px] text-[#9E1B32]">Motivo de la última decisión: {activeDraft.reviewReason}</p>}
+              {auditError && <p className="text-[11px] text-[#9E1B32]">{auditError}</p>}
+              {(auditReport || activeDraft.latestAudit) && (
+                <details className="border-t border-[#E5E7EB] pt-3" open>
+                  <summary className="cursor-pointer text-xs font-medium text-[#374151]">Auditoría jurídica · versión {(auditReport || activeDraft.latestAudit)?.versionNumber}</summary>
+                  <p className="text-[10px] text-[#6B7280] mt-1">Consulta: {(auditReport || activeDraft.latestAudit)?.consultedAt ? formatShortDate((auditReport || activeDraft.latestAudit)!.consultedAt) : "—"} · Política {(auditReport || activeDraft.latestAudit)?.policyVersion}</p>
+                  {(auditReport || activeDraft.latestAudit)?.sourceWarning && <p className="text-[11px] text-[#8A4B08] mt-1">{(auditReport || activeDraft.latestAudit)?.sourceWarning}</p>}
+                  <div className="mt-2 max-h-96 overflow-y-auto bg-white border border-[#E5E7EB] rounded-md p-3"><MarkdownContent content={(auditReport || activeDraft.latestAudit)?.report || ""} /></div>
+                  {((auditReport || activeDraft.latestAudit)?.sources || []).length > 0 && <ul className="mt-2 space-y-1">{(auditReport || activeDraft.latestAudit)!.sources.map((source) => <li key={source.url} className="text-[10px]"><a href={source.url} target="_blank" rel="noopener noreferrer" className="text-[#245B9E] hover:underline break-all">{source.title || source.url}</a></li>)}</ul>}
+                </details>
+              )}
               {activeDraft.approval && <p className="text-[11px] text-[#374151]">Aprobación declarada por {activeDraft.approval.approvedByName || activeDraft.approval.approvedByEmail} · Matrícula CSJ {activeDraft.approval.professionalRegistration} · {formatShortDate(activeDraft.approval.approvedAt)} · versión {activeDraft.approval.versionNumber}</p>}
               {(activeDraft.versions?.length || 0) > 0 && (
                 <details className="border-t border-[#E5E7EB] pt-3">
