@@ -50,6 +50,7 @@ import type {
   CitationSource,
   CustomSemanticDoc,
   DocumentQaEntry,
+  DocumentChunkRecord,
   Organization,
   OrgMember,
   OrgRole,
@@ -550,6 +551,9 @@ function mapDocRecord(d: QueryDocumentSnapshot<DocumentData>): SavedDocumentReco
       riesgosDetectados: Array.isArray(data.riesgosDetectados) ? data.riesgosDetectados : [],
     },
     extractedTextPreview: data.extractedTextPreview ? String(data.extractedTextPreview) : undefined,
+    chunkCount: Number(data.chunkCount || 0),
+    indexedAt: data.indexedAt ? tsToIso(data.indexedAt) : undefined,
+    extractionStatus: data.extractionStatus === "complete" || data.extractionStatus === "partial" ? data.extractionStatus : "unavailable",
   };
 }
 
@@ -641,6 +645,9 @@ export async function saveUserDocument(
         : {}),
       ...(record.storagePath ? { storagePath: clampStr(record.storagePath, 400) } : {}),
       ...(record.downloadURL ? { downloadURL: clampStr(record.downloadURL, 1000) } : {}),
+      ...(typeof record.chunkCount === "number" ? { chunkCount: Math.max(0, Math.min(30, record.chunkCount)) } : {}),
+      ...(record.indexedAt ? { indexedAt: record.indexedAt } : {}),
+      ...(record.extractionStatus ? { extractionStatus: record.extractionStatus } : {}),
     };
 
     if (!snap.exists()) {
@@ -732,11 +739,81 @@ export async function saveDocumentQaEntry(
   }
 }
 
+export async function saveDocumentChunks(
+  uid: string,
+  docId: string,
+  chunks: DocumentChunkRecord[],
+  orgId?: string
+): Promise<void> {
+  const safeDocId = safeId(docId, "doc");
+  const path = `users/${uid}/documents/${safeDocId}/chunks`;
+  const existing = await withRetry(() =>
+    getDocs(query(collection(db, path), where("ownerId", "==", uid), limit(400)))
+  );
+  for (let offset = 0; offset < existing.docs.length; offset += 450) {
+    const batch = writeBatch(db);
+    existing.docs.slice(offset, offset + 450).forEach((item) => batch.delete(item.ref));
+    await withRetry(() => batch.commit());
+  }
+  const resolvedOrg = safeId(orgId || getDefaultOrgId(uid), "org");
+  for (let offset = 0; offset < chunks.length; offset += 400) {
+    const batch = writeBatch(db);
+    chunks.slice(offset, offset + 400).forEach((chunk) => {
+      const chunkId = safeId(chunk.id, "chunk");
+      batch.set(doc(db, path, chunkId), {
+        ownerId: uid,
+        orgId: resolvedOrg,
+        chunkIndex: Math.max(0, Math.min(29, Number(chunk.chunkIndex) || 0)),
+        text: clampStr(chunk.text, 6000),
+        location: clampStr(chunk.location || "Ubicación no identificada", 160),
+        embedding: chunk.embedding.slice(0, 768).map((value) => Number(value)),
+        createdAt: serverTimestamp(),
+      });
+    });
+    await withRetry(() => batch.commit());
+  }
+}
+
+export async function loadDocumentChunks(uid: string, docId: string): Promise<DocumentChunkRecord[]> {
+  const safeDocId = safeId(docId, "doc");
+  const path = `users/${uid}/documents/${safeDocId}/chunks`;
+  const q = query(
+    collection(db, path),
+    where("ownerId", "==", uid),
+    orderBy("chunkIndex", "asc"),
+    limit(30)
+  );
+  const snap = await withRetry(() => getDocs(q));
+  return snap.docs.map((item) => {
+    const data = item.data();
+    return {
+      id: item.id,
+      chunkIndex: Number(data.chunkIndex || 0),
+      text: String(data.text || ""),
+      location: String(data.location || "Ubicación no identificada"),
+      embedding: Array.isArray(data.embedding) ? data.embedding.map(Number) : [],
+      ownerId: String(data.ownerId || ""),
+      orgId: String(data.orgId || ""),
+    };
+  });
+}
+
 export async function deleteUserDocument(uid: string, docId: string, storagePath?: string): Promise<void> {
   const id = safeId(docId, "doc");
   const path = `users/${uid}/documents`;
   const qaPath = `${path}/${id}/qa`;
+  const chunksPath = `${path}/${id}/chunks`;
   try {
+    while (true) {
+      const chunkSnap = await withRetry(() =>
+        getDocs(query(collection(db, chunksPath), where("ownerId", "==", uid), limit(400)))
+      );
+      if (chunkSnap.empty) break;
+      const chunkBatch = writeBatch(db);
+      chunkSnap.docs.forEach((item) => chunkBatch.delete(item.ref));
+      await withRetry(() => chunkBatch.commit());
+      if (chunkSnap.docs.length < 400) break;
+    }
     while (true) {
       const snap = await withRetry(() =>
         getDocs(query(collection(db, qaPath), where("ownerId", "==", uid), limit(400)))
