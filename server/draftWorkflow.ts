@@ -426,6 +426,7 @@ export function registerDraftWorkflowRoutes(
         legalAudits,
         reviewStatus: snap.get("reviewStatus") || "draft",
         versionNumber: Number(snap.get("versionNumber") || 0),
+        contentHash: String(snap.get("contentHash") || ""),
         reviewReason: String(snap.get("reviewReason") || ""),
         approval: snap.get("approval") || null,
       });
