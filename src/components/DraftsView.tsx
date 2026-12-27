@@ -397,6 +397,7 @@ export function DraftsView({
       await onPersistDraft?.(updated);
       const savedHistory = await callWorkflowApi(`/api/drafts/${encodeURIComponent(activeDraft.id)}/workflow/history`);
       updated.contentHash = String(savedHistory.contentHash || "");
+      updated.integrityStatus = savedHistory.integrityStatus;
       await callWorkflowApi(`/api/drafts/${encodeURIComponent(activeDraft.id)}/workflow/submit`, { versionNumber });
       const pending = { ...updated, reviewStatus: "pending_approval" as const };
       onChangeDrafts((prev) => prev.map((item) => item.id === pending.id ? pending : item));
@@ -498,7 +499,7 @@ export function DraftsView({
   };
 
   const handleRunAudit = async () => {
-    if (!activeDraft || !activeDraft.contentHash || !editorText.trim() || editorText !== activeDraft.content || auditing) {
+    if (!activeDraft || !activeDraft.contentHash || activeDraft.integrityStatus === "mismatch" || !editorText.trim() || editorText !== activeDraft.content || auditing) {
       setAuditError("Guarda primero la versión que deseas auditar.");
       return;
     }
@@ -811,13 +812,13 @@ export function DraftsView({
                   <p className="text-[11px] text-[#6B7280]">Versión {activeDraft.versionNumber || 1} · {versionHistory.length || activeDraft.versions?.length || 0} versiones conservadas</p>
                 </div>
                 <span className="text-[11px] font-semibold px-2.5 py-1 rounded-full border border-[#D1D5DB] bg-white text-[#374151]">
-                  {activeStatus === "approved" ? "Aprobación profesional declarada" : activeStatus === "pending_approval" ? "Pendiente de aprobación" : activeStatus === "changes_requested" ? "Requiere modificaciones" : activeStatus === "rejected" ? "Rechazado" : "Borrador en edición"}
+                  {activeDraft.integrityStatus === "mismatch" ? "Integridad alterada — aprobación suspendida" : activeStatus === "approved" ? "Aprobación profesional declarada" : activeStatus === "pending_approval" ? "Pendiente de aprobación" : activeStatus === "changes_requested" ? "Requiere modificaciones" : activeStatus === "rejected" ? "Rechazado" : "Borrador en edición"}
                 </span>
               </div>
               <div className="flex flex-wrap gap-2">
                 <button type="button" onClick={() => void handleSubmitForApproval()} disabled={!editorText.trim() || activeStatus === "approved" || activeStatus === "pending_approval" || workflowBusy} className="px-3 py-1.5 text-xs border border-[#D1D5DB] bg-white rounded-md disabled:opacity-50">Remitir a aprobación</button>
                 <button type="button" onClick={() => void handleRequestChanges()} disabled={!actor?.uid || activeStatus !== "pending_approval" || reviewReason.trim().length < 10 || workflowBusy} className="px-3 py-1.5 text-xs border border-[#D1D5DB] bg-white rounded-md disabled:opacity-50">Solicitar modificaciones</button>
-                <button type="button" onClick={() => void handleRunAudit()} disabled={auditing || !activeDraft || !activeDraft.contentHash || editorText !== activeDraft.content} className="px-3 py-1.5 text-xs border border-[#D1D5DB] bg-white rounded-md disabled:opacity-50">{auditing ? "Auditando..." : "Auditar versión"}</button>
+                <button type="button" onClick={() => void handleRunAudit()} disabled={auditing || !activeDraft || !activeDraft.contentHash || activeDraft.integrityStatus === "mismatch" || editorText !== activeDraft.content} className="px-3 py-1.5 text-xs border border-[#D1D5DB] bg-white rounded-md disabled:opacity-50">{auditing ? "Auditando..." : "Auditar versión"}</button>
               </div>
               {activeStatus === "pending_approval" && (
                 <div className="space-y-2 border-t border-[#E5E7EB] pt-3">
@@ -840,6 +841,8 @@ export function DraftsView({
               {activeDraft.sourceWarning && <p className="text-[11px] text-[#8A4B08]">{activeDraft.sourceWarning}</p>}
               {activeDraft.reviewReason && <p className="text-[11px] text-[#9E1B32]">Motivo de la última decisión: {activeDraft.reviewReason}</p>}
               {!activeDraft.contentHash && <p className="text-[10px] text-[#8A4B08]">Guarda el escrito para fijar una versión íntegra antes de solicitar auditoría jurídica.</p>}
+              {activeDraft.integrityStatus === "mismatch" && <p className="text-[11px] text-[#9E1B32]">Se detectó una modificación del contenido fuera del circuito de versiones. La auditoría y aprobación quedan bloqueadas hasta guardar una nueva versión.</p>}
+              {activeDraft.integrityStatus === "legacy_unverified" && <p className="text-[10px] text-[#8A4B08]">Borrador heredado: guarda una nueva versión para fijar su integridad en el servidor.</p>}
               {auditError && <p className="text-[11px] text-[#9E1B32]">{auditError}</p>}
               {(auditReport || activeDraft.latestAudit) && (
                 <details className="border-t border-[#E5E7EB] pt-3" open>
