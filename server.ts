@@ -837,6 +837,64 @@ app.post("/api/documents/index", requireAuth, heavyAiLimiter, async (req, res) =
   }
 });
 
+// Rebuild the semantic index of an existing case document without creating a duplicate record.
+app.post(
+  "/api/documents/reindex",
+  requireAuth,
+  heavyAiLimiter,
+  upload.single("file"),
+  async (req, res) => {
+    const file = req.file;
+    if (!file) {
+      res.status(400).json({ error: "Adjunta el archivo original del expediente para reconstruir su índice.", code: "DOCUMENT_FILE_REQUIRED" });
+      return;
+    }
+    const validation = validateDocumentFile(file.originalname, file.mimetype, file.buffer);
+    if (!validation.ok) {
+      res.status(400).json({ error: validation.error, code: "INVALID_FILE" });
+      return;
+    }
+    try {
+      let extractedText = "";
+      if (validation.ext === ".pdf") {
+        const extraction = await ai.interactions.create({
+          model: "gemini-helium",
+          input: [
+            { type: "document", mime_type: "application/pdf", data: file.buffer.toString("base64") },
+            { type: "text", text: "Transcribe el contenido textual legible del PDF en su orden original. Conserva encabezados, numeración, artículos, cláusulas y saltos relevantes. Incluye marcadores [Página N] únicamente cuando el número de página sea visible. No resumas, no interpretes, no completes texto ilegible y no inventes contenido. Limita la salida a 60000 caracteres." },
+          ],
+          store: false,
+        });
+        extractedText = extractFullOutputText(extraction).slice(0, 60000);
+      } else {
+        extractedText = await extractTextFromOfficeFile(file.buffer, validation.ext);
+      }
+      if (!extractedText.trim()) {
+        res.status(422).json({ error: "No se obtuvo texto legible del archivo. El índice anterior se conserva sin cambios.", code: "DOCUMENT_EXTRACTION_EMPTY" });
+        return;
+      }
+      const chunks = await buildDocumentIndex(extractedText);
+      if (chunks.length === 0) {
+        res.status(422).json({ error: "No se generaron fragmentos documentales. El índice anterior se conserva sin cambios.", code: "DOCUMENT_INDEX_EMPTY" });
+        return;
+      }
+      res.json({
+        fileName: validation.safeName,
+        mimeType: validation.standardMime,
+        extractedTextPreview: extractedText.slice(0, 12000),
+        extractionStatus: extractedText.length >= 60000 ? "partial" : "complete",
+        chunks,
+        chunkCount: chunks.length,
+        indexedAt: new Date().toISOString(),
+        strategy: "per_document_semantic_chunks",
+      });
+    } catch (err: any) {
+      const formatted = formatGeminiError(err);
+      res.status(formatted.status).json({ error: formatted.message, code: formatted.code });
+    }
+  }
+);
+
 // Follow-up grounded question about an uploaded document (strict file & type validation)
 app.post(
   "/api/documents/ask",
