@@ -951,6 +951,9 @@ export function DocumentsView({
                   <div>
                     <h3 className="text-sm font-semibold text-[#111827]">Gestión del expediente</h3>
                     <p className="text-xs text-[#6B7280]">Datos procesales, responsables, actuaciones pendientes y vencimientos documentados. Para vincular varios archivos al mismo expediente, asignales el mismo número.</p>
+                    <p className="mt-1 text-[11px] font-medium text-[#374151]">
+                      {caseDraft.tasks.filter((task) => task.status === "pendiente" || task.status === "en_curso").length} actuaciones abiertas · {caseDraft.tasks.filter((task) => task.dueDate && task.dueDateVerified && task.dueDate < new Date().toLocaleDateString("en-CA") && task.status !== "cumplida" && task.status !== "cancelada").length} vencimientos confirmados superados
+                    </p>
                   </div>
                   <button
                     type="button"
