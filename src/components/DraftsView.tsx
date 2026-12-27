@@ -355,6 +355,9 @@ export function DraftsView({
       let versionNumber = Number(activeDraft.versionNumber || 1);
       const versions = [...(versionHistory.length ? versionHistory : (activeDraft.versions || []))];
       if (changed) {
+        if (activeDraft.content && versions.length === 0) {
+          versions.push(makeVersion(activeDraft, versionNumber, "Versión anterior preservada antes de remitir a aprobación."));
+        }
         versionNumber += 1;
         versions.push(makeVersion(
           { title: title.trim() || activeDraft.title, docType: activeDraft.docType, city: activeDraft.city, content: editorText },
