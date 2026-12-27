@@ -1,14 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { BookOpen, Edit2, ExternalLink, Paperclip, Plus, Search, Trash2, X } from "lucide-react";
+import { BookOpen, Edit2, ExternalLink, Paperclip, Plus, Search, ShieldCheck, Trash2, X } from "lucide-react";
 import type {
   CustomSemanticDoc,
   LegalCorpusItem,
   LegalStatus,
+  LegalTrace,
   SemanticResultItem,
 } from "../types.ts";
 import { authenticatedFetch } from "../utils/api.ts";
 import { ConfirmDialog } from "./ConfirmDialog.tsx";
 import { ExportButtons } from "./ExportButtons.tsx";
+import { LegalTracePanel } from "./LegalTracePanel.tsx";
 
 interface SemanticSearchViewProps {
   customDocs: CustomSemanticDoc[];
@@ -77,6 +79,8 @@ export function SemanticSearchView({
   const [corpusLoading, setCorpusLoading] = useState(true);
   const [corpusFilter, setCorpusFilter] = useState("");
   const [corpusStatus, setCorpusStatus] = useState<"todas" | LegalStatus>("todas");
+  const [verifyTrace, setVerifyTrace] = useState<LegalTrace | null>(null);
+  const [verifying, setVerifying] = useState(false);
   const mediaInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -156,6 +160,32 @@ export function SemanticSearchView({
       setError(err?.message || "Error al calcular similitud semántica.");
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleVerifyOfficial = async () => {
+    const q = (query || corpusFilter).trim();
+    if (!q || verifying) return;
+    if (!isAuthenticated) {
+      setError("Inicia sesión con Google para verificar vigencia en fuentes oficiales.");
+      onRequireSignIn?.();
+      return;
+    }
+    setVerifying(true);
+    setError("");
+    try {
+      const res = await authenticatedFetch("/api/legal/verify", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ query: q }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "No se pudo verificar la norma.");
+      setVerifyTrace(data.legalTrace ?? null);
+    } catch (err: any) {
+      setError(err?.message || "Error al verificar en fuentes oficiales.");
+    } finally {
+      setVerifying(false);
     }
   };
 
@@ -300,6 +330,15 @@ export function SemanticSearchView({
             Adjuntar media
           </button>
           <button
+            type="button"
+            disabled={verifying || !(query || corpusFilter).trim()}
+            onClick={() => void handleVerifyOfficial()}
+            className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-medium text-[#162B4D] border border-[#D1D5DB] hover:bg-[#F3F4F6] disabled:opacity-50 rounded-md cursor-pointer"
+          >
+            <ShieldCheck className="w-3.5 h-3.5" />
+            {verifying ? "Verificando..." : "Verificar oficial"}
+          </button>
+          <button
             type="submit"
             disabled={loading || (!query.trim() && !mediaFile)}
             className="inline-flex items-center justify-center gap-2 px-5 py-2 text-sm font-medium text-white bg-[#162B4D] disabled:opacity-50 rounded-md cursor-pointer"
@@ -322,6 +361,9 @@ export function SemanticSearchView({
           <p className="text-xs text-[#9E1B32] bg-[#FDF2F4] border border-[#F5C2CB] px-3 py-2 rounded-md">
             {error}
           </p>
+        )}
+        {verifyTrace && (
+          <LegalTracePanel trace={verifyTrace} defaultOpen title="Verificación en fuentes oficiales y control temporal" />
         )}
       </form>
 
@@ -391,6 +433,9 @@ export function SemanticSearchView({
             className="border border-[#D1D5DB] bg-white rounded-md px-3 py-1.5 text-xs"
           />
         </div>
+        <p className="text-[11px] text-[#6B7280]">
+          Recurso auxiliar curado: orienta la búsqueda inicial, pero no sustituye la verificación de vigencia actual en BACN, Gaceta Oficial o CSJ.
+        </p>
 
         <div className="flex flex-wrap items-center gap-2">
           {(["todas", "vigente", "modificada", "derogada"] as const).map((st) => (

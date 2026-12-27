@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { Plus, Save, Trash2, X, Zap } from "lucide-react";
-import type { SavedCalculation } from "../types.ts";
+import type { LegalTrace, SavedCalculation } from "../types.ts";
 import { authenticatedFetch } from "../utils/api.ts";
 import {
   calculateParaguayDeadline,
@@ -17,6 +17,7 @@ import {
 } from "../utils/storage.ts";
 import { ConfirmDialog } from "./ConfirmDialog.tsx";
 import { ExportButtons } from "./ExportButtons.tsx";
+import { LegalTracePanel } from "./LegalTracePanel.tsx";
 import { MarkdownContent } from "./MarkdownContent.tsx";
 
 interface CalculatorsViewProps {
@@ -62,6 +63,7 @@ export function CalculatorsView({
 
   // Quick explain & save state
   const [quickExplain, setQuickExplain] = useState("");
+  const [quickTrace, setQuickTrace] = useState<LegalTrace | null>(null);
   const [quickLoading, setQuickLoading] = useState(false);
   const [quickError, setQuickError] = useState("");
   const [savedMsg, setSavedMsg] = useState("");
@@ -194,6 +196,7 @@ export function CalculatorsView({
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "No se pudo obtener la explicación rápida.");
       setQuickExplain(data.text || "");
+      setQuickTrace(data.legalTrace ?? null);
     } catch (err: any) {
       setQuickError(err?.message || "Error en la consulta rápida.");
     } finally {
@@ -612,8 +615,11 @@ export function CalculatorsView({
         </p>
       )}
       {quickExplain && (
-        <div className="bg-white border border-[#E5E7EB] p-6">
+        <div className="bg-white border border-[#E5E7EB] p-6 space-y-2">
           <MarkdownContent content={quickExplain} />
+          {quickTrace && (
+            <LegalTracePanel trace={quickTrace} compact title="Control normativo del fundamento" />
+          )}
         </div>
       )}
 

@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
 import { Check, Copy, Search, Trash2 } from "lucide-react";
-import type { SavedDraft } from "../types.ts";
+import type { LegalTrace, SavedDraft } from "../types.ts";
 import { authenticatedFetch } from "../utils/api.ts";
 import { formatShortDate } from "../utils/storage.ts";
 import { ConfirmDialog } from "./ConfirmDialog.tsx";
 import { ExportButtons } from "./ExportButtons.tsx";
+import { LegalTracePanel } from "./LegalTracePanel.tsx";
 import { MarkdownContent } from "./MarkdownContent.tsx";
 
 interface DraftsViewProps {
@@ -58,6 +59,7 @@ export function DraftsView({
   const [copied, setCopied] = useState(false);
   const [searchText, setSearchText] = useState("");
   const [deleteTarget, setDeleteTarget] = useState<SavedDraft | null>(null);
+  const [lastTrace, setLastTrace] = useState<LegalTrace | null>(null);
 
   useEffect(() => {
     if (initialContent) {
@@ -124,6 +126,7 @@ export function DraftsView({
       onPersistDraft?.(newDraft);
       setActiveDraftId(newDraft.id);
       setEditorText(data.draft);
+      setLastTrace(data.legalTrace ?? null);
       setPreviewMode("preview");
     } catch (err: any) {
       setError(err?.message || "Error al redactar el documento.");
@@ -422,6 +425,11 @@ export function DraftsView({
             ) : (
               <div className="print-sheet font-editorial">
                 <MarkdownContent content={editorText} />
+                {lastTrace && (
+                  <div className="no-print mt-4">
+                    <LegalTracePanel trace={lastTrace} title="Referencias normativas del borrador" />
+                  </div>
+                )}
               </div>
             )}
           </div>

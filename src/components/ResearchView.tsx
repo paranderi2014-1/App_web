@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ExternalLink, Globe, Play, Search, Trash2 } from "lucide-react";
-import type { CitationSource, SavedResearch, ServerCapabilities } from "../types.ts";
+import type { CitationSource, LegalTrace, SavedResearch, ServerCapabilities } from "../types.ts";
 import { authenticatedFetch } from "../utils/api.ts";
 import { formatShortDate } from "../utils/storage.ts";
 import { ConfirmDialog } from "./ConfirmDialog.tsx";
 import { ExportButtons } from "./ExportButtons.tsx";
+import { LegalTracePanel } from "./LegalTracePanel.tsx";
 import { MarkdownContent } from "./MarkdownContent.tsx";
 
 interface ResearchViewProps {
@@ -40,11 +41,13 @@ export function ResearchView({
   const [webError, setWebError] = useState("");
   const [webReport, setWebReport] = useState("");
   const [webSources, setWebSources] = useState<CitationSource[]>([]);
+  const [webTrace, setWebTrace] = useState<LegalTrace | null>(null);
   const [libraryQuery, setLibraryQuery] = useState("");
   const [libraryLoading, setLibraryLoading] = useState(false);
   const [libraryError, setLibraryError] = useState("");
   const [libraryHits, setLibraryHits] = useState<any[]>([]);
   const [libraryDocument, setLibraryDocument] = useState<any | null>(null);
+  const [libraryNotice, setLibraryNotice] = useState("");
 
 
   const [deepPrompt, setDeepPrompt] = useState("");
@@ -97,6 +100,7 @@ export function ResearchView({
     setWebError("");
     setWebReport("");
     setWebSources([]);
+    setWebTrace(null);
 
     try {
       const res = await authenticatedFetch("/api/research/web", {
@@ -110,6 +114,7 @@ export function ResearchView({
       const sources = Array.isArray(data.sources) ? data.sources : [];
       setWebReport(report);
       setWebSources(sources);
+      setWebTrace(data.legalTrace ?? null);
 
       const now = new Date().toISOString();
       onPersistResearch?.({
@@ -143,6 +148,7 @@ export function ResearchView({
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "No se pudo consultar la biblioteca jurídica.");
       setLibraryHits(Array.isArray(data.hits)?data.hits:[]);
+      setLibraryNotice(data.verificationNotice || "Recurso auxiliar local; no sustituye la verificación oficial de vigencia.");
       if (!Array.isArray(data.hits)||data.hits.length===0) setLibraryError("No se encontraron coincidencias en el corpus documental piloto.");
     } catch(err:any) { setLibraryError(err?.message||"Error al consultar la biblioteca jurídica."); }
     finally { setLibraryLoading(false); }
@@ -349,6 +355,9 @@ export function ResearchView({
                   <ExportButtons title={webQuery.slice(0, 60) || "Investigación"} content={webReport} />
                 </div>
                 <MarkdownContent content={webReport} />
+                {webTrace && (
+                  <LegalTracePanel trace={webTrace} defaultOpen title="Trazabilidad oficial y control temporal" />
+                )}
               </article>
 
               <aside className="lg:col-span-4 bg-white border border-[#E5E7EB] p-5 space-y-3">
@@ -372,7 +381,14 @@ export function ResearchView({
                           <span className="font-medium leading-snug">{src.title || src.url}</span>
                           <ExternalLink className="w-3.5 h-3.5 shrink-0 mt-0.5" />
                         </div>
-                        <p className="mt-0.5 text-[11px] text-[#6B7280] truncate">{src.url}</p>
+                        <div className="mt-0.5 flex items-center justify-between gap-2 text-[11px] text-[#6B7280]">
+                          <span className="truncate">{src.url}</span>
+                          {src.hierarchy && (
+                            <span className="shrink-0 uppercase text-[9px] font-semibold">
+                              {src.hierarchy}
+                            </span>
+                          )}
+                        </div>
                       </a>
                     ))}
                   </div>
@@ -530,6 +546,11 @@ export function ResearchView({
               <input value={libraryQuery} onChange={(e)=>setLibraryQuery(e.target.value)} placeholder="Ej. artículo 173, acción autónoma de nulidad, artículo 701" className="flex-1 border border-[#D1D5DB] rounded-md px-3.5 py-2.5 text-sm"/>
               <button type="submit" disabled={libraryLoading||!libraryQuery.trim()} className="px-5 py-2 text-sm font-medium text-white bg-[#162B4D] disabled:opacity-50 rounded-md">{libraryLoading?"Buscando...":"Buscar en biblioteca"}</button>
             </form>
+            {libraryNotice && (
+              <p className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 dark:bg-amber-950/40 dark:text-amber-200 dark:border-amber-800 px-3 py-2 rounded-md">
+                {libraryNotice}
+              </p>
+            )}
             {libraryError&&<p className="text-xs text-[#9E1B32]">{libraryError}</p>}
             {libraryHits.length>0&&<div className="space-y-3 pt-2">{libraryHits.map(hit=><article key={hit.id} className="border border-[#E5E7EB] rounded-md p-4 space-y-2">
               <div className="flex flex-wrap items-start justify-between gap-2"><div><p className="text-xs font-semibold text-[#111827]">{hit.citation||hit.title}</p><p className="text-[11px] text-[#6B7280]">{hit.kind==="article"?"Artículo — texto base":hit.kind==="amendment"?"Ley modificatoria":hit.kind==="repeal"?"Derogación identificada":hit.kind==="case_law"?"Jurisprudencia":"Documento normativo"} · {hit.versionStatus||hit.verificationStatus}</p></div>{hit.kind==="document"&&<button type="button" onClick={()=>void openLibraryDocument(hit.id)} className="text-xs text-[#162B4D] underline">Abrir texto completo</button>}</div>

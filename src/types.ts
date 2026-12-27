@@ -65,9 +65,114 @@ export interface ServerCapabilities {
   };
 }
 
+export type NormativeStatus =
+  | "vigente_verificada"
+  | "modificada"
+  | "derogada"
+  | "pendiente_entrada_en_vigor"
+  | "implementacion_gradual"
+  | "proyecto_legislativo"
+  | "antecedente_legislativo"
+  | "no_comprobada";
+
+export type SourceHierarchy = "primaria" | "secundaria" | "no_autorizada";
+
+export interface LegalTraceAuxiliaryHit {
+  id: string;
+  citation: string;
+  title: string;
+  status: NormativeStatus;
+  sourceUrl: string;
+  sourceRole: "auxiliar_biblioteca_piloto" | "auxiliar_corpus_curado" | "metadata_liviana";
+  warning?: string;
+}
+
+export interface LegalTraceSourceCheck {
+  url: string;
+  sourceId?: string;
+  hierarchy: SourceHierarchy;
+  reachable: boolean;
+  httpStatus: number | null;
+  fromCache: boolean;
+  stale: boolean;
+  changedSinceCache: boolean;
+  title?: string;
+  evidenceLevel: "full_html_text" | "pdf_metadata_only" | "unavailable";
+  verificationStatus: NormativeStatus;
+  error?: string;
+}
+
+export interface LegalTraceConflict {
+  normKey: string;
+  kind: "status_contradiction" | "content_hash_mismatch" | "effective_date_mismatch";
+  description: string;
+  sources: string[];
+  possibleInterpretations: string[];
+  missingInformation: string;
+}
+
+export interface LegalTrace {
+  policyVersion: string;
+  module: string;
+  consultedAt: string;
+  autoSearchActivated: boolean;
+  intent: {
+    needsLiveVerification: boolean;
+    domains: string[];
+    citedNumbers: string[];
+    temporalRisk: boolean;
+    jurisprudenceRisk: boolean;
+    recommendedSourceIds: string[];
+    reason: string;
+  };
+  overallStatus: NormativeStatus;
+  overallStatusLabel: string;
+  auxiliaryHits: LegalTraceAuxiliaryHit[];
+  temporalNotes: Array<{
+    citation: string;
+    status: NormativeStatus;
+    formalValidityNote: string;
+    effectiveApplicationNote: string;
+    datesSummary: string[];
+  }>;
+  conflicts: LegalTraceConflict[];
+  officialChecks: LegalTraceSourceCheck[];
+  unreachableSources: Array<{ url: string; label?: string; reason: string }>;
+  cacheInvalidations: Array<{ url: string; previousHash?: string; newHash?: string }>;
+  limitations: string[];
+  primarySourceCount: number;
+  secondarySourceCount: number;
+  excludedSourceCount: number;
+}
+
+export interface OfficialSourceHealthRecord {
+  id: string;
+  label: string;
+  url: string;
+  reachable: boolean;
+  httpStatus: number | null;
+  responseMs: number | null;
+  lastCheckedAt: string;
+  error?: string;
+}
+
+export interface OfficialSourceCatalogItem {
+  id: string;
+  label: string;
+  url: string;
+  host: string;
+  category: string;
+  hierarchy: "primaria" | "secundaria";
+  fallbackOrder: number;
+  capabilities: string[];
+  description: string;
+  health: OfficialSourceHealthRecord | null;
+}
+
 export interface CitationSource {
   url: string;
   title?: string;
+  hierarchy?: SourceHierarchy;
 }
 
 export interface ChatMessage {
@@ -78,6 +183,7 @@ export interface ChatMessage {
   model?: string;
   sources?: CitationSource[];
   thought?: string;
+  legalTrace?: LegalTrace;
 }
 
 export interface ChatThread {

@@ -25,9 +25,30 @@ import {
 } from "../src/utils/paraguayLegal.ts";
 import { partitionMigrationItems } from "../src/utils/migration.ts";
 import { verifyLiveOrgMembership } from "../server/auth.ts";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { PARAGUAY_LEGAL_CORPUS } from "../server/legalCorpus.ts";
-import { isOfficialParaguayLegalSource } from "../server/legalSources.ts";
+import {
+  classifySourceHierarchy,
+  isOfficialParaguayLegalSource,
+  OFFICIAL_PARAGUAY_SOURCE_CATALOG,
+} from "../server/legalSources.ts";
 import { getLegalLibraryDocument, searchLegalLibrary } from "../server/legalLibrary.ts";
+import {
+  analyzeLegalQueryIntent,
+  buildCitationVerificationReport,
+  classifyTemporalStatus,
+  detectVersionConflicts,
+  NORMATIVE_STATUSES,
+} from "../server/legalSafety.ts";
+import { LegalMetadataStore, redactSensitivePreview } from "../server/legalCache.ts";
+import {
+  extractSafeTextFromHtml,
+  fetchOfficialSource,
+  probeOfficialSourcesWithFallback,
+} from "../server/legalConnectors.ts";
+import { prepareDynamicLegalContext } from "../server/legalResearchEngine.ts";
 
 test("security: PDF magic bytes reject spoofed extensions", () => {
   const fakePdf = Buffer.from("not a pdf at all");
@@ -313,3 +334,326 @@ test("legal library: Law 7758/2026 is surfaced as a timing issue, not as a repea
 
 
 test("legal library: Law 7424 repeal date is calculated from Gazette 10 and Law 7758 gradual clause is retained",()=>{const r=getLegalLibraryDocument("py-law-7424-2025-art-200-c");const l=getLegalLibraryDocument("py-law-7758-2026");assert.equal(r?.calculatedEffectiveDate,"14-01-2026");assert.ok(String(r?.versionStatus).includes("GRADUAL_IMPLEMENTATION_SCOPE"));assert.ok(String(l?.text).includes("operatividad integral en el año 2030"));});
+
+// ---------------------------------------------------------------------------
+// Dynamic Legal Research & Safety Architecture — 10 Required Scenarios + Security
+// ---------------------------------------------------------------------------
+function makeTempStore() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "lexia-legal-test-"));
+  const storePath = path.join(dir, "store.json");
+  return {
+    store: new LegalMetadataStore(storePath),
+    cleanup: () => fs.rmSync(dir, { recursive: true, force: true }),
+  };
+}
+
+test("legal sources catalog: includes all 8 priority official portals with hierarchy", () => {
+  const required = [
+    "https://www.bacn.gov.py/leyes-paraguayas",
+    "https://www.gacetaoficial.gov.py/",
+    "https://www.pj.gov.py/",
+    "https://www.csj.gov.py/gestion/",
+    "https://www.csj.gov.py/portal",
+    "https://www.csj.gov.py/jurisprudencia/",
+    "https://www.csj.gov.py/legislacion/",
+    "https://apps.csj.gov.py/ingresos-judiciales",
+  ];
+  const urls = new Set(OFFICIAL_PARAGUAY_SOURCE_CATALOG.map((s) => s.url));
+  for (const u of required) {
+    assert.ok(urls.has(u), `Missing priority official URL: ${u}`);
+    assert.equal(isOfficialParaguayLegalSource(u), true);
+    assert.equal(classifySourceHierarchy(u), "primaria");
+  }
+  assert.equal(classifySourceHierarchy("https://silpy.congreso.gov.py/"), "secundaria");
+  assert.equal(classifySourceHierarchy("https://blog-juridico.example.com/"), "no_autorizada");
+  assert.equal(NORMATIVE_STATUSES.length, 8);
+});
+
+test("scenario 1 (vigente): verified primary norm classifies as vigente_verificada", () => {
+  const assessed = classifyTemporalStatus(
+    {
+      sanctionDate: "2021-11-18",
+      promulgationDate: "2021-12-03",
+      publicationDate: "2021-12-06",
+      entryIntoForceDate: "2022-01-01",
+      verifiedOfficial: true,
+      sourceHierarchy: "primaria",
+    },
+    "2026-12-26"
+  );
+  assert.equal(assessed.status, "vigente_verificada");
+  assert.ok(assessed.datesSummary.some((d) => d.includes("Sanción: 2021-11-18")));
+  assert.ok(assessed.datesSummary.some((d) => d.includes("Publicación oficial: 2021-12-06")));
+  assert.ok(assessed.datesSummary.some((d) => d.includes("Entrada en vigor: 2022-01-01")));
+});
+
+test("scenario 2 (modificada): modified norm and CPC art. 173 keep base and amendment separate", async () => {
+  const assessed = classifyTemporalStatus(
+    {
+      publicationDate: "1988-11-04",
+      modifiedBy: ["Ley N.º 4867/2013"],
+      verifiedOfficial: true,
+      sourceHierarchy: "primaria",
+    },
+    "2026-12-26"
+  );
+  assert.equal(assessed.status, "modificada");
+
+  const { store, cleanup } = makeTempStore();
+  try {
+    const dyn = await prepareDynamicLegalContext("Vigencia actual del artículo 173 del CPC", {
+      module: "test",
+      store,
+      enableLiveProbe: false,
+    });
+    assert.equal(dyn.intent.needsLiveVerification, true);
+    assert.ok(dyn.legalTrace.auxiliaryHits.some((h) => h.id === "py-law-1337-1988-art-173"));
+    assert.ok(dyn.legalTrace.auxiliaryHits.some((h) => h.citation.includes("4867/2013")));
+  } finally {
+    cleanup();
+  }
+});
+
+test("scenario 3 (derogada): repealed norm (Ley 4017/2010 & CPC art. 701) surfaces repeal status", async () => {
+  const assessed = classifyTemporalStatus(
+    {
+      repealDate: "2022-01-01",
+      repealedBy: ["Ley N.º 6822/2021"],
+      verifiedOfficial: true,
+      sourceHierarchy: "primaria",
+    },
+    "2026-12-26"
+  );
+  assert.equal(assessed.status, "derogada");
+
+  const { store, cleanup } = makeTempStore();
+  try {
+    const dyn = await prepareDynamicLegalContext("¿Sigue vigente la Ley 4017/2010 de firma digital?", {
+      module: "test",
+      store,
+      enableLiveProbe: false,
+    });
+    assert.ok(dyn.legalTrace.auxiliaryHits.some((h) => h.id === "py-law-4017-2010" && h.status === "derogada"));
+  } finally {
+    cleanup();
+  }
+});
+
+test("scenario 4 (pendiente_entrada_en_vigor): future entry-into-force date is not treated as enforceable", () => {
+  const assessed = classifyTemporalStatus(
+    {
+      sanctionDate: "2026-11-10",
+      promulgationDate: "2026-12-01",
+      publicationDate: "2026-12-05",
+      entryIntoForceDate: "2027-07-01",
+      verifiedOfficial: true,
+      sourceHierarchy: "primaria",
+    },
+    "2026-12-26"
+  );
+  assert.equal(assessed.status, "pendiente_entrada_en_vigor");
+  assert.ok(assessed.effectiveApplicationNote.includes("aún no es exigible"));
+});
+
+test("scenario 5 (implementacion_gradual): Law 7424/2025 + Law 7758/2026 distinguish formal validity vs gradual operativity to 2030", async () => {
+  const assessed = classifyTemporalStatus(
+    {
+      publicationDate: "2025-01-14",
+      entryIntoForceDate: "2026-01-14",
+      repealDate: "2026-01-14",
+      gradualImplementation: true,
+      gradualEndYear: 2030,
+      verifiedOfficial: true,
+      sourceHierarchy: "primaria",
+    },
+    "2026-12-26"
+  );
+  assert.equal(assessed.status, "implementacion_gradual");
+  assert.ok(assessed.effectiveApplicationNote.includes("Plan Maestro"));
+
+  const { store, cleanup } = makeTempStore();
+  try {
+    const dyn = await prepareDynamicLegalContext("Derogación del artículo 701 CPC Ley 7424/2025 y Ley 7758/2026", {
+      module: "test",
+      store,
+      enableLiveProbe: false,
+    });
+    assert.ok(dyn.legalTrace.temporalNotes.some((n) => n.status === "implementacion_gradual"));
+  } finally {
+    cleanup();
+  }
+});
+
+test("scenario 6 (jurisprudencia): CSJ query activates jurisprudence route and keeps OCR warning visible", async () => {
+  const intent = analyzeLegalQueryIntent("Buscar jurisprudencia CSJ codigo 58859 Sala Constitucional");
+  assert.equal(intent.jurisprudenceRisk, true);
+  assert.ok(intent.recommendedSourceIds.includes("csj_jurisprudencia"));
+
+  const { store, cleanup } = makeTempStore();
+  try {
+    const dyn = await prepareDynamicLegalContext("CSJ 58859 Andrés Rafael Díaz Arza", {
+      module: "test",
+      store,
+      enableLiveProbe: false,
+    });
+    const hit = dyn.legalTrace.auxiliaryHits.find((h) => h.id === "py-csj-58859");
+    assert.ok(hit);
+    assert.equal(hit?.status, "no_comprobada");
+    assert.ok(String(hit?.warning).includes("OCR"));
+  } finally {
+    cleanup();
+  }
+});
+
+test("scenario 7 (fuente inaccesible): unreachable portal triggers fallback chain and records limitation explicitly", async () => {
+  const { store, cleanup } = makeTempStore();
+  try {
+    const fakeFetch: typeof fetch = async (input) => {
+      const url = String(input);
+      if (url.includes("bacn.gov.py")) {
+        const err = new Error("Timeout");
+        err.name = "AbortError";
+        throw err;
+      }
+      return new Response("<html><title>CSJ Legislación</title><body>Ley vigente de prueba</body></html>", {
+        status: 200,
+        headers: { "content-type": "text/html; charset=utf-8" },
+      });
+    };
+
+    const probe = await probeOfficialSourcesWithFallback(
+      OFFICIAL_PARAGUAY_SOURCE_CATALOG.slice(0, 3),
+      { store, fetchImpl: fakeFetch, maxReachable: 1, timeoutMs: 1000 }
+    );
+    assert.equal(probe.unreachableSources.length, 1);
+    assert.ok(probe.unreachableSources[0].url.includes("bacn.gov.py"));
+    assert.equal(probe.reachableSources.length, 1);
+    assert.ok(probe.reachableSources[0].url.includes("gacetaoficial.gov.py"));
+  } finally {
+    cleanup();
+  }
+});
+
+test("scenario 8 (contradicción normativa): conflicting statuses, hashes, and dates are reported explicitly", () => {
+  const conflicts = detectVersionConflicts([
+    {
+      normKey: "Ley 7021/2022",
+      sourceUrl: "https://www.bacn.gov.py/leyes-paraguayas",
+      status: "vigente_verificada",
+      effectiveDate: "2023-01-01",
+      contentHash: "aaa111",
+    },
+    {
+      normKey: "Ley 7021/2022",
+      sourceUrl: "https://www.gacetaoficial.gov.py/",
+      status: "modificada",
+      effectiveDate: "2023-09-11",
+      contentHash: "bbb222",
+    },
+  ]);
+  assert.ok(conflicts.some((c) => c.kind === "status_contradiction"));
+  assert.ok(conflicts.some((c) => c.kind === "content_hash_mismatch"));
+  assert.ok(conflicts.some((c) => c.kind === "effective_date_mismatch"));
+
+  const report = buildCitationVerificationReport({
+    sources: [{ url: "https://www.bacn.gov.py/leyes-paraguayas", verifiedLive: true }],
+    excludedSourceCount: 0,
+    conflicts,
+  });
+  assert.equal(report.overallStatus, "no_comprobada");
+});
+
+test("scenario 9 (caché modificada): SHA-256 hash change invalidates cached copy and blocks vigente_verificada claim", async () => {
+  const { store, cleanup } = makeTempStore();
+  try {
+    const targetUrl = "https://www.gacetaoficial.gov.py/";
+    const first = await fetchOfficialSource(targetUrl, {
+      store,
+      fetchImpl: async () =>
+        new Response("<html><title>Gaceta</title><body>Texto versión 1</body></html>", {
+          status: 200,
+          headers: { "content-type": "text/html" },
+        }),
+      ttlMs: 1000,
+      nowMs: 1_000_000,
+    });
+    assert.equal(first.changedSinceCache, false);
+
+    // Within TTL -> returns cached hit without calling fetch
+    const hit = await fetchOfficialSource(targetUrl, {
+      store,
+      fetchImpl: async () => {
+        throw new Error("Should not fetch while fresh");
+      },
+      nowMs: 1_000_500,
+    });
+    assert.equal(hit.fromCache, true);
+
+    // After TTL expires with modified official text -> detects change & invalidates validity
+    const updated = await fetchOfficialSource(targetUrl, {
+      store,
+      fetchImpl: async () =>
+        new Response("<html><title>Gaceta</title><body>Texto versión 2 con reforma</body></html>", {
+          status: 200,
+          headers: { "content-type": "text/html" },
+        }),
+      ttlMs: 1000,
+      nowMs: 1_005_000,
+    });
+    assert.equal(updated.changedSinceCache, true);
+    assert.equal(updated.verificationStatus, "no_comprobada");
+    assert.notEqual(updated.previousContentHash, updated.contentHash);
+
+    const temporal = classifyTemporalStatus({
+      verifiedOfficial: true,
+      sourceHierarchy: "primaria",
+      changedSinceCache: true,
+    });
+    assert.equal(temporal.status, "no_comprobada");
+  } finally {
+    cleanup();
+  }
+});
+
+test("scenario 10 (evidencia insuficiente): empty sources, snippet-only, and secondary sources stay no_comprobada", () => {
+  const report = buildCitationVerificationReport({
+    sources: [],
+    excludedSourceCount: 2,
+  });
+  assert.equal(report.overallStatus, "no_comprobada");
+  assert.ok(report.warnings.some((w) => w.includes("No existe evidencia oficial suficiente")));
+  assert.ok(report.warnings.some((w) => w.includes("excluyeron 2")));
+
+  const snippet = classifyTemporalStatus({ snippetOnly: true, verifiedOfficial: true, sourceHierarchy: "primaria" });
+  assert.equal(snippet.status, "no_comprobada");
+});
+
+test("security: connector blocks non-official redirects, strips scripts from HTML, and redacts trace PII", async () => {
+  const { store, cleanup } = makeTempStore();
+  try {
+    const blocked = await fetchOfficialSource("https://www.gacetaoficial.gov.py/", {
+      store,
+      fetchImpl: async () =>
+        new Response(null, {
+          status: 302,
+          headers: { location: "https://evil.example.com/phish" },
+        }),
+    });
+    assert.equal(blocked.reachable, false);
+    assert.ok(blocked.error?.includes("Redirección bloqueada"));
+
+    const extracted = extractSafeTextFromHtml(
+      "<html><head><title>Norma &amp; Ley</title><script>alert(1)</script><style>.x{}</style></head><body><p>Artículo 1</p></body></html>"
+    );
+    assert.equal(extracted.title, "Norma & Ley");
+    assert.equal(extracted.text.includes("alert(1)"), false);
+    assert.ok(extracted.text.includes("Artículo 1"));
+
+    const redacted = redactSensitivePreview("Cliente juan@estudio.com.py RUC 80012345-6 CI 1234567 tel 0981123456");
+    assert.equal(redacted.includes("juan@estudio.com.py"), false);
+    assert.equal(redacted.includes("80012345-6"), false);
+    assert.equal(redacted.includes("1234567"), false);
+  } finally {
+    cleanup();
+  }
+});
