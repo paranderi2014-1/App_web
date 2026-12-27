@@ -290,6 +290,38 @@ export interface DocumentChunkRecord {
   orgId?: string;
 }
 
+export type DraftReviewStatus = "draft" | "pending_approval" | "approved" | "changes_requested";
+
+export interface DraftVersion {
+  id: string;
+  versionNumber: number;
+  title: string;
+  docType: string;
+  city: string;
+  content: string;
+  createdAt: string;
+  createdByUid: string;
+  createdByEmail: string;
+  changeSummary: string;
+}
+
+export interface DraftAuditEvent {
+  id: string;
+  action: string;
+  actorUid: string;
+  actorEmail: string;
+  details: string;
+  createdAt: string;
+}
+
+export interface DraftApproval {
+  approvedAt: string;
+  approvedByUid: string;
+  approvedByEmail: string;
+  declaration: string;
+  versionNumber: number;
+}
+
 export interface SavedDraft {
   id: string;
   title: string;
@@ -300,6 +332,11 @@ export interface SavedDraft {
   model?: string;
   ownerId?: string;
   orgId?: string;
+  versionNumber?: number;
+  versions?: DraftVersion[];
+  reviewStatus?: DraftReviewStatus;
+  approval?: DraftApproval;
+  auditTrail?: DraftAuditEvent[];
 }
 
 export interface CustomSemanticDoc {
