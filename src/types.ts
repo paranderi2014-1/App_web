@@ -228,6 +228,39 @@ export interface DocumentQaEntry {
   createdAt: string;
 }
 
+export type ExpedienteStatus = "activo" | "suspendido" | "finalizado" | "archivado";
+export type ExpedienteTaskStatus = "pendiente" | "en_curso" | "cumplida" | "cancelada";
+export type ExpedienteTaskPriority = "urgente" | "alta" | "media" | "baja";
+
+export interface ExpedienteTask {
+  id: string;
+  title: string;
+  description?: string;
+  dueDate?: string;
+  dueDateVerified: boolean;
+  dateSource?: string;
+  status: ExpedienteTaskStatus;
+  priority: ExpedienteTaskPriority;
+  createdAt: string;
+  completedAt?: string;
+}
+
+export interface ExpedienteMetadata {
+  caseNumber: string;
+  jurisdiction: string;
+  court: string;
+  district: string;
+  clientName: string;
+  opposingParty: string;
+  clientRole: string;
+  proceduralStage: string;
+  status: ExpedienteStatus;
+  openedAt: string;
+  assignedTo: string;
+  notes: string;
+  tasks: ExpedienteTask[];
+}
+
 export interface SavedDocumentRecord {
   id: string;
   fileName: string;
@@ -244,6 +277,7 @@ export interface SavedDocumentRecord {
   chunkCount?: number;
   indexedAt?: string;
   extractionStatus?: "complete" | "partial" | "unavailable";
+  caseMetadata?: ExpedienteMetadata;
 }
 
 export interface DocumentChunkRecord {
