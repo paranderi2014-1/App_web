@@ -110,7 +110,7 @@ export const OFFICIAL_PARAGUAY_SOURCE_CATALOG: readonly OfficialParaguaySourceIn
     fallbackOrder: 8,
     capabilities: ["tasas_judiciales", "ingresos_judiciales", "liquidaciones_web"],
     description: "Sistema oficial de ingresos judiciales, tasas y liquidaciones electrónicas de la CSJ.",
-  },,
+  },
   {id:"tsje",label:"TSJE — Tribunal Superior de Justicia Electoral",url:"https://www.tsje.gov.py/",host:"tsje.gov.py",category:"electoral",hierarchy:"primaria",fallbackOrder:9,capabilities:["justicia_electoral","elecciones","resoluciones","reglamentos_electorales"],description:"Fuente institucional para resoluciones y reglamentos electorales; contrastar las leyes en BACN y Gaceta Oficial."},
   {id:"dnit",label:"DNIT — Dirección Nacional de Ingresos Tributarios",url:"https://www.dnit.gov.py/",host:"dnit.gov.py",category:"tributario",hierarchy:"primaria",fallbackOrder:10,capabilities:["resoluciones_generales","tributario","aduanas","criterios_administrativos"],description:"Fuente institucional para resoluciones y criterios tributarios y aduaneros; las leyes se verifican en BACN y Gaceta Oficial."},
   {id:"dncp",label:"DNCP — Dirección Nacional de Contrataciones Públicas",url:"https://www.contrataciones.gov.py/",host:"contrataciones.gov.py",category:"contrataciones",hierarchy:"primaria",fallbackOrder:11,capabilities:["contratacion_publica","resoluciones","dictamenes","procedimientos"],description:"Fuente institucional para regulación, resoluciones y procedimientos de contratación pública."},
