@@ -232,6 +232,108 @@ export function analyzeLegalQueryIntent(query: string): LegalIntentAnalysis {
     pushUnique(recommendedSourceIds, "bacn");
     pushUnique(recommendedSourceIds, "csj_legislacion");
   }
+  if (/\b(electoral|eleccion|elecciones|candidatura|candidato|partido politico|justicia electoral|tsje|padron|sufragio)\b/.test(q)) {
+    pushUnique(domains, "electoral");
+    pushUnique(recommendedSourceIds, "tsje");
+    pushUnique(recommendedSourceIds, "bacn");
+    pushUnique(recommendedSourceIds, "gaceta_oficial");
+  }
+  if (/\b(ninez|nino|nina|adolescente|adopcion|guarda|tutela|patria potestad|codigo de la ninez|minna)\b/.test(q)) {
+    pushUnique(domains, "familia_ninez");
+    pushUnique(recommendedSourceIds, "bacn");
+    pushUnique(recommendedSourceIds, "minna");
+    pushUnique(recommendedSourceIds, "csj_jurisprudencia");
+  }
+  if (/\b(violencia contra la mujer|violencia domestica|feminicidio|ley 5777|mujer|genero)\b/.test(q)) {
+    pushUnique(domains, "genero");
+    pushUnique(recommendedSourceIds, "bacn");
+    pushUnique(recommendedSourceIds, "ministerio_mujer");
+    pushUnique(recommendedSourceIds, "ministerio_publico");
+  }
+  if (/\b(cooperativa|cooperativismo|incoop|estatuto social cooperativo|asamblea cooperativa)\b/.test(q)) {
+    pushUnique(domains, "cooperativo");
+    pushUnique(recommendedSourceIds, "bacn");
+    pushUnique(recommendedSourceIds, "gaceta_oficial");
+  }
+  if (/\b(contrato|contratos|obligacion|incumplimiento|clausula|locacion|alquiler|arrendamiento|compraventa|sociedad|societario|eas|beneficiario final|registro publico|persona juridica)\b/.test(q)) {
+    pushUnique(domains, "civil_societario");
+    pushUnique(recommendedSourceIds, "bacn");
+    pushUnique(recommendedSourceIds, "gaceta_oficial");
+    pushUnique(recommendedSourceIds, "mic");
+  }
+  if (/\b(consumidor|usuario|defensa del consumidor|reclamo comercial|garantia legal)\b/.test(q)) {
+    pushUnique(domains, "consumidor");
+    pushUnique(recommendedSourceIds, "bacn");
+    pushUnique(recommendedSourceIds, "mic");
+  }
+  if (/\b(datos personales|proteccion de datos|habeas data|privacidad|ciberseguridad|firma electronica|firma digital|servicio de confianza)\b/.test(q)) {
+    pushUnique(domains, "datos_digital");
+    pushUnique(recommendedSourceIds, "bacn");
+    pushUnique(recommendedSourceIds, "mitic");
+    pushUnique(recommendedSourceIds, "csj_jurisprudencia");
+  }
+  if (/\b(contratacion publica|licitacion|dncp|ley 7021|compra publica|convenio marco)\b/.test(q)) {
+    pushUnique(domains, "contratacion_publica");
+    pushUnique(recommendedSourceIds, "bacn");
+    pushUnique(recommendedSourceIds, "dncp");
+    pushUnique(recommendedSourceIds, "gaceta_oficial");
+  }
+  if (/\b(dnit|tributario|impuesto|iva|ire|irp|aduana|tributo|fiscalizacion)\b/.test(q)) {
+    pushUnique(domains, "tributario_aduanero");
+    pushUnique(recommendedSourceIds, "bacn");
+    pushUnique(recommendedSourceIds, "dnit");
+    pushUnique(recommendedSourceIds, "gaceta_oficial");
+  }
+  if (/\b(empleador|trabajador|laboral|despido|preaviso|aguinaldo|salario minimo|mtess|ips|sindicato)\b/.test(q)) {
+    pushUnique(domains, "laboral_seguridad_social");
+    pushUnique(recommendedSourceIds, "bacn");
+    pushUnique(recommendedSourceIds, "mtess");
+    pushUnique(recommendedSourceIds, "gaceta_oficial");
+  }
+  if (/\b(sumario administrativo|funcionario publico|funcion publica|responsabilidad administrativa|procedimiento administrativo|contencioso administrativo|contraloria|enriquecimiento ilicito)\b/.test(q)) {
+    pushUnique(domains, "administrativo_contencioso");
+    pushUnique(recommendedSourceIds, "bacn");
+    pushUnique(recommendedSourceIds, "mef");
+    pushUnique(recommendedSourceIds, "csj_jurisprudencia");
+  }
+  if (/\b(fiscalia|ministerio publico|imputacion|acusacion penal|investigacion fiscal|criterio de oportunidad)\b/.test(q)) {
+    pushUnique(domains, "ministerio_publico");
+    pushUnique(recommendedSourceIds, "ministerio_publico");
+    pushUnique(recommendedSourceIds, "bacn");
+    pushUnique(recommendedSourceIds, "csj_jurisprudencia");
+  }
+  if (/\b(defensa publica|defensor publico|defensoria|asistencia juridica gratuita)\b/.test(q)) {
+    pushUnique(domains, "defensa_publica");
+    pushUnique(recommendedSourceIds, "defensa_publica");
+    pushUnique(recommendedSourceIds, "bacn");
+  }
+  if (/\b(magistrado|juez|consejo de la magistratura|concurso judicial|jurado de enjuiciamiento|jem)\b/.test(q)) {
+    pushUnique(domains, "organizacion_judicial");
+    pushUnique(recommendedSourceIds, "consejo_magistratura");
+    pushUnique(recommendedSourceIds, "jem");
+    pushUnique(recommendedSourceIds, "pj");
+  }
+  if (/\b(universidad|universitario|una|consejo superior universitario|estatuto universitario|reglamento academico|cones|aneaes|educacion superior)\b/.test(q)) {
+    pushUnique(domains, "educacion_superior");
+    pushUnique(recommendedSourceIds, "bacn");
+    pushUnique(recommendedSourceIds, "gaceta_oficial");
+    pushUnique(recommendedSourceIds, "csj_jurisprudencia");
+  }
+  if (/\b(propiedad intelectual|derecho de autor|marca registrada|patente|dinapi)\b/.test(q)) {
+    pushUnique(domains, "propiedad_intelectual");
+    pushUnique(recommendedSourceIds, "bacn");
+    pushUnique(recommendedSourceIds, "mic");
+  }
+  if (/\b(medio ambiente|ambiental|mades|impacto ambiental|licencia ambiental)\b/.test(q)) {
+    pushUnique(domains, "ambiental");
+    pushUnique(recommendedSourceIds, "bacn");
+    pushUnique(recommendedSourceIds, "gaceta_oficial");
+  }
+  if (/\b(salud publica|sanitario|medicamento|mspbs|responsabilidad medica)\b/.test(q)) {
+    pushUnique(domains, "salud");
+    pushUnique(recommendedSourceIds, "bacn");
+    pushUnique(recommendedSourceIds, "gaceta_oficial");
+  }
   if (temporalRisk) {
     pushUnique(domains, "vigencia");
     pushUnique(recommendedSourceIds, "gaceta_oficial");
