@@ -910,6 +910,7 @@ app.post(
     const documentContext =
       typeof req.body?.documentContext === "string" ? req.body.documentContext.trim().slice(0, 12000) : "";
     let documentChunks: IndexedDocumentChunk[] = [];
+    let retrievedEvidence: Array<{ reference: string; chunkIndex: number; location: string; score: number; excerpt: string }> = [];
     if (typeof req.body?.documentChunks === "string" && req.body.documentChunks.length <= 520000) {
       try {
         const rawChunks = JSON.parse(req.body.documentChunks);
@@ -947,10 +948,17 @@ app.post(
           res.status(422).json({ error: "No se pudieron recuperar fragmentos válidos del expediente.", code: "DOCUMENT_RETRIEVAL_EMPTY" });
           return;
         }
+        retrievedEvidence = rankedChunks.map((chunk, index) => ({
+          reference: `D${index + 1}`,
+          chunkIndex: chunk.chunkIndex + 1,
+          location: chunk.location,
+          score: Number(chunk.score.toFixed(4)),
+          excerpt: chunk.text.slice(0, 700),
+        }));
         inputBlocks.push({
           type: "text",
           text: "FRAGMENTOS RECUPERADOS DEL DOCUMENTO (RAG SEMÁNTICO; respeta las referencias de ubicación):\n\n" +
-            rankedChunks.map((chunk) => `[Fragmento ${chunk.chunkIndex + 1}; ${chunk.location}; relevancia ${chunk.score.toFixed(3)}]\n${chunk.text}`).join("\n\n"),
+            rankedChunks.map((chunk, index) => `[D${index + 1} | Fragmento ${chunk.chunkIndex + 1} | ${chunk.location} | relevancia ${chunk.score.toFixed(3)}]\n${chunk.text}`).join("\n\n"),
         });
       } else if (file) {
         const validation = validateDocumentFile(file.originalname, file.mimetype, file.buffer);
@@ -1005,7 +1013,7 @@ app.post(
         }]),
         tools: [{ type: "google_search" }],
         system_instruction:
-          "Eres un analista jurídico paraguayo. Responde en español claro citando cláusulas, párrafos o páginas cuando estén visibles. Distingue el contenido del expediente de la normativa externa. No inventes ubicación documental, artículos ni vigencia. Cuando propongas una acción, explica requisitos, plazo y órgano competente solo si puedes verificarlos en fuentes oficiales.\n\n" +
+          "Eres un analista jurídico paraguayo. Responde en español claro citando cláusulas, párrafos o páginas cuando estén visibles. Cuando utilices fragmentos RAG, identifica la referencia exacta [D1], [D2], etc. junto a cada afirmación documental relevante; no cites fragmentos que no hayas recibido. Distingue el contenido del expediente de la normativa externa. No inventes ubicación documental, artículos ni vigencia. Cuando propongas una acción, explica requisitos, plazo y órgano competente solo si puedes verificarlos en fuentes oficiales. Separa expresamente: hechos documentados, cuestiones controvertidas o faltantes, derecho externo verificado y actuaciones posibles.\n\n" +
           buildLegalSafetyRulesBlock("concise") +
           "\n\n" +
           dynamic.promptContext,
@@ -1016,7 +1024,12 @@ app.post(
         hierarchy: classifySourceHierarchy(source.url),
       }));
 
-      res.json({ answer: extractFullOutputText(interaction), legalTrace: dynamic.legalTrace, sources });
+      res.json({
+        answer: extractFullOutputText(interaction),
+        legalTrace: dynamic.legalTrace,
+        sources,
+        documentEvidence: retrievedEvidence,
+      });
     } catch (err: any) {
       if (typeof err?.message === "string" && err.message.includes("comprimido")) {
         res.status(400).json({ error: err.message, code: "UNSAFE_ARCHIVE" });
