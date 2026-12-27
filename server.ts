@@ -697,6 +697,7 @@ app.post(
         `Extrae toda la información clave en el formato JSON solicitado. No inventes datos que no figuren en el documento; si un campo no aparece, deja un arreglo vacío o indica "No especificado en el documento". ` +
         `Incluye extractoTexto como transcripción fiel del contenido legible, hasta 60000 caracteres, conservando títulos, encabezados y separaciones. En PDF, agrega marcadores de página únicamente cuando el número sea visible y verificable; nunca inventes páginas. ` +
         `Para cada norma o resolución identificada, consulta Google Search y contrasta primero BACN, Gaceta Oficial, CSJ/Poder Judicial y el organismo público competente. Distingue el texto del expediente de la verificación jurídica externa; no uses blogs como autoridad. ` +
+        `En recomendaciones, formula actuaciones concretas y ordenadas por prioridad, indicando objetivo, documento o evidencia necesaria y órgano destinatario cuando surjan del expediente o de fuente oficial. No inventes plazos: identifica su fuente y fecha de inicio; si faltan datos, marca "plazo pendiente de determinar". Detecta hechos controvertidos, contradicciones internas, documentos faltantes y riesgos de vencimiento dentro de los campos de riesgos y recomendaciones existentes. Separa obligaciones expresas, inferencias y sugerencias. ` +
         `Si no puedes extraer texto con fiabilidad, devuelve extractoTexto como cadena vacía; no reconstruyas contenido ilegible.`;
 
       inputBlocks.push({ type: "text", text: analysisInstruction });
@@ -993,9 +994,14 @@ app.post(
         return;
       }
 
+      const documentCoverageInstruction = documentChunks.length > 0
+        ? "Se recuperaron fragmentos mediante el índice semántico del documento. Cita sus referencias [D1], [D2], etc. y advierte si el contexto recuperado no permite responder."
+        : file
+          ? "Se adjuntó el archivo original para esta consulta. Basa los hechos en el archivo recibido y no inventes ubicaciones."
+          : "Solo se recibió un extracto o vista previa del documento y sus metadatos; advierte expresamente que el análisis no cubre el texto íntegro y no presentes la respuesta como revisión completa.";
       inputBlocks.push({
         type: "text",
-        text: `Responde de forma fundamentada y estrictamente basada en el documento adjunto. Si la respuesta no surge del documento, acláralo.\n\nPregunta: ${question}`,
+        text: `Responde de forma fundamentada y estrictamente basada en el material documental efectivamente recibido. ${documentCoverageInstruction} Si la respuesta no surge del documento, acláralo.\n\nPregunta: ${question}`,
       });
 
       const dynamic = await prepareDynamicLegalContext(`${question}\n${documentContext}`.slice(0, 12000), {
