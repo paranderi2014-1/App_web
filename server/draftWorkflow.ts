@@ -160,7 +160,13 @@ export function registerDraftWorkflowRoutes(
         if (input.legalTrace) parent.legalTrace = input.legalTrace;
         if (input.sources) parent.sources = input.sources;
         if (input.sourceWarning !== undefined) parent.sourceWarning = input.sourceWarning;
-        if (contentChanged && existing?.approval) parent.approval = FieldValue.delete();
+        if (contentChanged) {
+          parent.approval = FieldValue.delete();
+          parent.latestAudit = FieldValue.delete();
+          parent.reviewReason = FieldValue.delete();
+          parent.submittedVersionNumber = FieldValue.delete();
+          parent.resolvedVersionNumber = FieldValue.delete();
+        }
         tx.set(ref, parent, { merge: true });
 
         tx.create(auditRef, {
