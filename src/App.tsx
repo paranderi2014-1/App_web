@@ -696,7 +696,7 @@ export default function App() {
         | "voiceMinutes"
         | "imageGenerations"
     ) => {
-      task()
+      return task()
         .then(() => {
           if (auditMeta && op.orgId && auth.currentUser) {
             void logAuditEvent(
