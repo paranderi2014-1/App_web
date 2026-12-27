@@ -830,7 +830,7 @@ export function DraftsView({
                   </label>
                   <button type="button" onClick={() => void handleApprove()} disabled={!actor?.uid || !actor.emailVerified || !approvalConfirmed || !approvalRegistration.trim() || !editorText.trim() || activeStatus !== "pending_approval" || workflowBusy} className="px-3 py-1.5 text-xs font-semibold text-white bg-[#162B4D] rounded-md disabled:opacity-40">Aprobar versión actual</button>
                   {!actor?.emailVerified && <p className="text-[10px] text-[#6B7280]">La aprobación requiere una sesión autenticada con correo verificado.</p>}
-                  <p className="text-[10px] text-[#6B7280]">La matrícula se registra como declaración; el sistema no verifica automáticamente la habilitación ante la CSJ.</p>
+                  <p className="text-[10px] text-[#6B7280]">La matrícula se registra como declaración; el sistema no verifica automáticamente la habilitación ante la CSJ ni esta aprobación equivale a firma electrónica o presentación judicial.</p>
                   <label className="block text-[11px] font-medium text-[#374151]">Motivo de observación o rechazo (mínimo 10 caracteres)
                     <textarea value={reviewReason} onChange={(e) => setReviewReason(e.target.value)} rows={2} className="mt-1 w-full border border-[#D1D5DB] bg-white rounded-md px-3 py-2 text-xs" placeholder="Explica concretamente qué debe corregirse o por qué se rechaza." />
                   </label>
@@ -845,6 +845,7 @@ export function DraftsView({
                 <details className="border-t border-[#E5E7EB] pt-3" open>
                   <summary className="cursor-pointer text-xs font-medium text-[#374151]">Auditoría jurídica · versión {(auditReport || activeDraft.latestAudit)?.versionNumber}</summary>
                   <p className="text-[10px] text-[#6B7280] mt-1">Consulta: {(auditReport || activeDraft.latestAudit)?.consultedAt ? formatShortDate((auditReport || activeDraft.latestAudit)!.consultedAt) : "—"} · Política {(auditReport || activeDraft.latestAudit)?.policyVersion}</p>
+                  <p className="text-[10px] text-[#6B7280]">Auditoría asistida por IA; no sustituye la verificación ni la aprobación profesional.</p>
                   {(auditReport || activeDraft.latestAudit)?.sourceWarning && <p className="text-[11px] text-[#8A4B08] mt-1">{(auditReport || activeDraft.latestAudit)?.sourceWarning}</p>}
                   <div className="mt-2 max-h-96 overflow-y-auto bg-white border border-[#E5E7EB] rounded-md p-3"><MarkdownContent content={(auditReport || activeDraft.latestAudit)?.report || ""} /></div>
                   {((auditReport || activeDraft.latestAudit)?.sources || []).length > 0 && <ul className="mt-2 space-y-1">{(auditReport || activeDraft.latestAudit)!.sources.map((source) => <li key={source.url} className="text-[10px]"><a href={source.url} target="_blank" rel="noopener noreferrer" className="text-[#245B9E] hover:underline break-all">{source.title || source.url}</a></li>)}</ul>}
