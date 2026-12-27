@@ -45,7 +45,7 @@ const DecisionSchema = z.object({
 });
 
 const ID_PATTERN = /^[A-Za-z0-9_-]{3,128}$/;
-const APPROVER_ROLES = new Set(["owner", "admin", "abogado"]);
+const APPROVER_ROLES = new Set(["owner", "abogado"]);
 const db = () => getFirestore(getApp(), getFirestoreDatabaseId());
 
 function actorOf(req: Request): AuthenticatedUser | null {
@@ -285,7 +285,7 @@ export function registerDraftWorkflowRoutes(
       return;
     }
     if (!APPROVER_ROLES.has(actor.orgRole)) {
-      fail(res, 403, "REVIEWER_ROLE_REQUIRED", "Solo el titular, administrador o abogado habilitado por el estudio puede resolver la revisión.");
+      fail(res, 403, "REVIEWER_ROLE_REQUIRED", "Solo el titular o un miembro con rol de abogado puede resolver la revisión.");
       return;
     }
     const decision = parsed.data;
