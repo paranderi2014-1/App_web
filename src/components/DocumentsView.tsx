@@ -511,7 +511,7 @@ export function DocumentsView({
         ? await loadDocumentsByCaseNumber(uid, caseDraft.caseNumber.trim()).catch(() => [])
         : [];
       const masterRecord = related.find((item) => item.mimeType === "application/x-lexia-case");
-      const targetRecord = masterRecord ?? activeDoc;
+      const targetRecord = activeDoc.mimeType === "application/x-lexia-case" ? activeDoc : masterRecord ?? activeDoc;
       const updatedDoc: SavedDocumentRecord = { ...targetRecord, caseMetadata: caseDraft };
       if (onPersistDoc) await onPersistDoc(updatedDoc);
       else if (uid) await saveUserDocument(uid, updatedDoc, orgId);
