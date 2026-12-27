@@ -241,6 +241,19 @@ export interface SavedDocumentRecord {
   ownerId?: string;
   orgId?: string;
   qaHistory?: DocumentQaEntry[];
+  chunkCount?: number;
+  indexedAt?: string;
+  extractionStatus?: "complete" | "partial" | "unavailable";
+}
+
+export interface DocumentChunkRecord {
+  id: string;
+  chunkIndex: number;
+  text: string;
+  location: string;
+  embedding: number[];
+  ownerId?: string;
+  orgId?: string;
 }
 
 export interface SavedDraft {
