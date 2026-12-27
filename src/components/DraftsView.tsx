@@ -23,6 +23,7 @@ interface DraftsViewProps {
   onAuditEvent?: (action: string, details: string, draftId: string) => void;
   onLoadVersions?: (draftId: string) => Promise<DraftVersion[]>;
   onLoadAuditTrail?: (draftId: string) => Promise<DraftAuditEvent[]>;
+  onLoadLegalAudits?: (draftId: string) => Promise<DraftLegalAudit[]>;
 }
 
 const DOC_TYPES = [
@@ -62,6 +63,7 @@ export function DraftsView({
   onAuditEvent,
   onLoadVersions,
   onLoadAuditTrail,
+  onLoadLegalAudits,
 }: DraftsViewProps) {
   const [docType, setDocType] = useState(DOC_TYPES[0].id);
   const [title, setTitle] = useState(initialContent?.title ?? "");
@@ -95,6 +97,7 @@ export function DraftsView({
   const [auditReport, setAuditReport] = useState<DraftLegalAudit | null>(null);
   const [versionHistory, setVersionHistory] = useState<DraftVersion[]>([]);
   const [auditHistory, setAuditHistory] = useState<DraftAuditEvent[]>([]);
+  const [legalAuditHistory, setLegalAuditHistory] = useState<DraftLegalAudit[]>([]);
   const activeDraft = drafts.find((draft) => draft.id === activeDraftId) ?? null;
   const activeStatus = activeDraft?.reviewStatus ?? "draft";
   useEffect(() => {
@@ -172,6 +175,19 @@ export function DraftsView({
       .catch(() => { if (!cancelled) setAuditHistory(drafts.find((item) => item.id === activeDraftId)?.auditTrail || []); });
     return () => { cancelled = true; };
   }, [activeDraftId, onLoadAuditTrail]);
+  useEffect(() => {
+    if (!activeDraftId) { setLegalAuditHistory([]); return; }
+    if (!onLoadLegalAudits) {
+      const latest = drafts.find((item) => item.id === activeDraftId)?.latestAudit;
+      setLegalAuditHistory(latest ? [latest] : []);
+      return;
+    }
+    let cancelled = false;
+    onLoadLegalAudits(activeDraftId)
+      .then((items) => { if (!cancelled) setLegalAuditHistory(items); })
+      .catch(() => { if (!cancelled) { const latest = drafts.find((item) => item.id === activeDraftId)?.latestAudit; setLegalAuditHistory(latest ? [latest] : []); } });
+    return () => { cancelled = true; };
+  }, [activeDraftId, onLoadLegalAudits]);
   const filteredDrafts = useMemo(() => {
     const q = searchText.trim().toLowerCase();
     if (!q) return drafts;
@@ -492,6 +508,7 @@ export function DraftsView({
       setAuditReport(audit);
       onChangeDrafts((prev) => prev.map((item) => item.id === activeDraft.id ? { ...item, latestAudit: audit } : item));
       if (onLoadAuditTrail) setAuditHistory(await onLoadAuditTrail(activeDraft.id));
+      if (onLoadLegalAudits) setLegalAuditHistory(await onLoadLegalAudits(activeDraft.id));
       setLastTrace((audit as any).legalTrace ?? null);
       onAuditEvent?.("draft.legal_audit_completed", "Auditoría jurídica independiente de la versión " + audit.versionNumber + ".", activeDraft.id);
     } catch (err: any) {
@@ -830,7 +847,21 @@ export function DraftsView({
                   {((auditReport || activeDraft.latestAudit)?.sources || []).length > 0 && <ul className="mt-2 space-y-1">{(auditReport || activeDraft.latestAudit)!.sources.map((source) => <li key={source.url} className="text-[10px]"><a href={source.url} target="_blank" rel="noopener noreferrer" className="text-[#245B9E] hover:underline break-all">{source.title || source.url}</a></li>)}</ul>}
                 </details>
               )}
-              {activeDraft.approval && <p className="text-[11px] text-[#374151]">Aprobación declarada por {activeDraft.approval.approvedByName || activeDraft.approval.approvedByEmail} · Matrícula CSJ {activeDraft.approval.professionalRegistration} · {formatShortDate(activeDraft.approval.approvedAt)} · versión {activeDraft.approval.versionNumber}</p>}
+              {activeDraft.approval && <p className="text-[11px] text-[#374151]">Aprobación declarada por {activeDraft.approval.approvedByName || activeDraft.approval.approvedByEmail} · Matrícula CSJ {activeDraft.approval.professionalRegistration} · {formatShortDate(activeDraft.approval.approvedAt)} · versión {activeDraft.approval.versionNumber}</p>}              {legalAuditHistory.filter((item) => item.id !== (auditReport || activeDraft.latestAudit)?.id).length > 0 && (
+                <details className="border-t border-[#E5E7EB] pt-3">
+                  <summary className="cursor-pointer text-xs font-medium text-[#374151]">Auditorías anteriores ({legalAuditHistory.filter((item) => item.id !== (auditReport || activeDraft.latestAudit)?.id).length})</summary>
+                  <div className="mt-2 space-y-2 max-h-72 overflow-y-auto">
+                    {legalAuditHistory.filter((item) => item.id !== (auditReport || activeDraft.latestAudit)?.id).slice().reverse().map((audit) => (
+                      <details key={audit.id} className="border border-[#E5E7EB] bg-white rounded-md p-2">
+                        <summary className="cursor-pointer text-[11px] font-medium">Versión {audit.versionNumber} · {formatShortDate(audit.consultedAt)}</summary>
+                        {audit.sourceWarning && <p className="text-[10px] text-[#8A4B08] mt-1">{audit.sourceWarning}</p>}
+                        <div className="mt-2"><MarkdownContent content={audit.report} /></div>
+                        {audit.sources?.length > 0 && <ul className="mt-2 space-y-1">{audit.sources.map((source) => <li key={source.url} className="text-[10px]"><a href={source.url} target="_blank" rel="noopener noreferrer" className="text-[#245B9E] hover:underline break-all">{source.title || source.url}</a></li>)}</ul>}
+                      </details>
+                    ))}
+                  </div>
+                </details>
+              )}
               {(versionHistory.length || activeDraft.versions?.length || 0) > 0 && (
                 <details className="border-t border-[#E5E7EB] pt-3">
                   <summary className="cursor-pointer text-xs font-medium text-[#374151]">Historial de versiones ({versionHistory.length || activeDraft.versions?.length || 0})</summary>
