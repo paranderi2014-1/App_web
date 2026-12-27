@@ -211,7 +211,7 @@ function buildRoleInstruction(role: string): string {
   const roleMap: Record<string, string> = {
     general:
       base +
-      " Enfoque integral: derecho civil, constitucional, laboral, penal, tributario y administrativo paraguayo.",
+      " Enfoque integral: derecho constitucional, civil y comercial, procesal, penal, laboral, tributario, administrativo, electoral, familia y niñez, cooperativo, societario, consumidor, digital, educación superior y propiedad intelectual paraguayos.",
     constitucional:
       base +
       " Especialidad prioritaria: Derecho Constitucional, garantías (amparo, hábeas corpus, hábeas data), acciones de inconstitucionalidad ante la Sala Constitucional de la CSJ.",
