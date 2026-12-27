@@ -307,6 +307,9 @@ export function DocumentsView({
         ? docs.filter((item) => item.id !== activeDoc.id && item.caseMetadata?.caseNumber.trim().toLowerCase() === caseNumber)
         : [];
       const caseDocuments = [activeDoc, ...linkedDocuments];
+      if (caseDocuments.length > 8) {
+        throw new Error("Este flujo admite hasta 8 documentos vinculados por consulta para mantener una recuperación documental acotada. Divide la consulta por grupos de documentos.");
+      }
       const documentContext = [
         `Expediente: ${activeDoc.caseMetadata?.caseNumber || "Número no registrado"}`,
         `Fuero: ${activeDoc.caseMetadata?.jurisdiction || "No registrado"}`,
@@ -928,7 +931,7 @@ export function DocumentsView({
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
                     <h3 className="text-sm font-semibold text-[#111827]">Gestión del expediente</h3>
-                    <p className="text-xs text-[#6B7280]">Datos procesales, responsables, actuaciones pendientes y vencimientos documentados.</p>
+                    <p className="text-xs text-[#6B7280]">Datos procesales, responsables, actuaciones pendientes y vencimientos documentados. Para vincular varios archivos al mismo expediente, asignales el mismo número.</p>
                   </div>
                   <button
                     type="button"
