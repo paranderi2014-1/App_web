@@ -478,7 +478,11 @@ export function DocumentsView({
     setCaseDraft((prev) => ({
       ...prev,
       tasks: prev.tasks.map((task) => task.id === taskId
-        ? { ...task, ...patch, ...(patch.status === "cumplida" ? { completedAt: new Date().toISOString() } : {}) }
+        ? {
+            ...task,
+            ...patch,
+            ...(patch.status ? { completedAt: patch.status === "cumplida" ? new Date().toISOString() : undefined } : {}),
+          }
         : task),
     }));
   };
@@ -486,6 +490,14 @@ export function DocumentsView({
   const handlePrepareDraft = (doc: SavedDocumentRecord) => {
     const a = doc.analysis;
     const context = [
+      `EXPEDIENTE: ${doc.caseMetadata?.caseNumber || "Número no registrado"}`,
+      `Fuero: ${doc.caseMetadata?.jurisdiction || "No registrado"}`,
+      `Juzgado: ${doc.caseMetadata?.court || "No registrado"}`,
+      `Circunscripción: ${doc.caseMetadata?.district || "No registrada"}`,
+      `Cliente: ${doc.caseMetadata?.clientName || "No registrado"}`,
+      `Contraparte: ${doc.caseMetadata?.opposingParty || "No registrada"}`,
+      `Etapa procesal: ${doc.caseMetadata?.proceduralStage || "No registrada"}`,
+      `Actuaciones registradas: ${(doc.caseMetadata?.tasks ?? []).map((task) => `${task.title} [${task.status}] ${task.dueDate ? `Vence: ${task.dueDate}` : ""}`).join("; ")}`,
       `DOCUMENTO BASE: ${doc.fileName}`,
       `Título: ${a.titulo}`,
       `Tipo: ${a.tipoDocumento}`,
