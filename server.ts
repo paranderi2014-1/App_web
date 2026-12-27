@@ -453,8 +453,10 @@ app.post("/api/chat", requireAuth, standardAiLimiter, async (req, res) => {
     return;
   }
 
-  const { messages, role, model, useSearch } = parsed.data;
-  const chosenModel = isValidModelId(model) ? model : "gemini-helium";
+  const { messages, role, model } = parsed.data;
+  const requestedModel = isValidModelId(model) ? model : "gemini-helium";
+  // Legal chat always requires live web research. Flash Lite lacks Google Search support.
+  const chosenModel = requestedModel === "gemini-3.5-flash-lite" ? "gemini-helium" : requestedModel;
 
   if (PAID_MODEL_IDS.has(chosenModel) && !paidModelsEnabled()) {
     sendPaidDisabled(res, `El modelo ${chosenModel}`);
@@ -485,7 +487,7 @@ app.post("/api/chat", requireAuth, standardAiLimiter, async (req, res) => {
       .slice(-3)
       .map((message) => message.content)
       .join("\n");
-    const webSearchSupported = chosenModel !== "gemini-3.5-flash-lite";
+    const webSearchSupported = true;
     const [legalContext, dynamic] = await Promise.all([
       getRelevantLegalContext(recentUserContext),
       prepareDynamicLegalContext(recentUserContext, {
@@ -497,13 +499,9 @@ app.post("/api/chat", requireAuth, standardAiLimiter, async (req, res) => {
       }),
     ]);
 
-    const autoWebSearch = Boolean((useSearch || dynamic.intent.needsLiveVerification) && webSearchSupported);
-    const webSearchInstruction = autoWebSearch
-      ? "\n\nINVESTIGACIÓN WEB DINÁMICA ACTIVA: busca y contrasta normas y criterios en fuentes oficiales paraguayas (BACN, Gaceta Oficial, CSJ, PJ). Prioriza texto primario, verifica reformas/derogaciones/implementación gradual, cita enlaces directos y fecha de consulta, y advierte si solo hay fragmentos."
-      : !webSearchSupported && dynamic.intent.needsLiveVerification
-        ? "\n\nLIMITACIÓN TÉCNICA: el modelo actual (gemini-3.5-flash-lite) no admite búsqueda web en tiempo real. No afirmes haber verificado novedades o vigencia actual en Internet; clasifica como [no_comprobada] todo punto no verificable."
-        : "\n\nLa búsqueda web no se activó para esta consulta. No afirmes haber comprobado novedades o vigencia actual en Internet; indícalo cuando sea material.";
-
+    const autoWebSearch = true;
+    const webSearchInstruction =
+      "\n\nINVESTIGACIÓN WEB OBLIGATORIA EN CADA CONSULTA: ejecuta Google Search en esta interacción, incluso si la pregunta es conceptual o no menciona actualidad. Busca primero en fuentes oficiales paraguayas y prioriza, según la materia: BACN (texto legal), Gaceta Oficial (publicación y vigencia formal), CSJ Legislación (modificaciones y derogaciones), CSJ Jurisprudencia (fallos), Poder Judicial (acordadas y resoluciones) y el organismo público competente. Usa fuentes no oficiales solo como contexto doctrinal secundario, nunca como autoridad para afirmar el texto o vigencia de una norma. Contrasta versiones; distingue ley vigente, texto modificado, antecedente, proyecto y reglamentación; cita enlaces directos y fecha de consulta. Si no encuentras evidencia oficial suficiente, dilo expresamente y marca [no_comprobada]; jamás simules una búsqueda ni inventes citas."; 
     const requestPayload: Record<string, unknown> = {
       model: chosenModel,
       input: inputSteps,
@@ -514,14 +512,10 @@ app.post("/api/chat", requireAuth, standardAiLimiter, async (req, res) => {
       store: false,
     };
 
-    if (autoWebSearch) {
-      requestPayload.tools = [{ type: "google_search" }];
-    }
+    requestPayload.tools = [{ type: "google_search" }];
 
     if (chosenModel === "gemini-4-carbon") {
       requestPayload.generation_config = { thinking_level: "high" };
-    } else if (chosenModel === "gemini-3.5-flash-lite") {
-      requestPayload.generation_config = { thinking_level: "minimal" };
     }
 
     sendEvent("legal_trace", {
@@ -533,7 +527,7 @@ app.post("/api/chat", requireAuth, standardAiLimiter, async (req, res) => {
 
     const stream = await ai.interactions.create(requestPayload as any);
     const sourcesSeen = new Set<string>();
-    const sources: Array<{ url: string; title?: string }> = [];
+    const sources: Array<{ url: string; title?: string; hierarchy: "primaria" | "secundaria" | "no_autorizada" }> = [];
 
     for await (const event of stream as any) {
       if (event?.event_type === "step.delta") {
@@ -549,7 +543,7 @@ app.post("/api/chat", requireAuth, standardAiLimiter, async (req, res) => {
               if (ann?.type === "url_citation" && typeof ann.url === "string" && !sourcesSeen.has(ann.url)) {
                 if (ann.url.startsWith("http://") || ann.url.startsWith("https://")) {
                   sourcesSeen.add(ann.url);
-                  sources.push({ url: ann.url, title: typeof ann.title === "string" ? ann.title : undefined });
+                  sources.push({ url: ann.url, title: typeof ann.title === "string" ? ann.title : undefined, hierarchy: classifySourceHierarchy(ann.url) });
                 }
               }
             }
@@ -559,16 +553,20 @@ app.post("/api/chat", requireAuth, standardAiLimiter, async (req, res) => {
         for (const src of extractSources(event.interaction)) {
           if (!sourcesSeen.has(src.url)) {
             sourcesSeen.add(src.url);
-            sources.push(src);
+            sources.push({ ...src, hierarchy: classifySourceHierarchy(src.url) });
           }
         }
       }
     }
 
+    sources.sort((a, b) => {
+      const rank = (value: string) => value === "primaria" ? 0 : value === "secundaria" ? 1 : 2;
+      return rank(a.hierarchy) - rank(b.hierarchy);
+    });
     if (sources.length > 0) {
       sendEvent("sources", { sources });
     }
-    sendEvent("done", { model: chosenModel, autoSearchActivated: autoWebSearch });
+    sendEvent("done", { model: chosenModel, autoSearchActivated: autoWebSearch, requestedModel, webSearchRequired: true });
     res.end();
   } catch (err) {
     const formatted = formatGeminiError(err);
