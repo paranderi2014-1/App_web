@@ -906,34 +906,41 @@ app.post("/api/drafts/generate", requireAuth, heavyAiLimiter, async (req, res) =
     return;
   }
 
-  const { docType, title, city, parties, facts, terms, fastMode } = parsed.data;
+  const { docType, title, city, parties, court, caseNumber, proceduralStage, facts, pretension, evidence, legalArguments, terms, specialInstructions } = parsed.data;
   const prompt = [
     `Redacta un borrador formal completo conforme a la práctica forense y notarial de la República del Paraguay.`,
     `Tipo de documento: ${docType}`,
     title ? `Título / Carátula: ${title}` : "",
     `Lugar: ${city}, Paraguay`,
     parties ? `Partes intervinientes:\n${parties}` : "",
-    facts ? `Hechos / Antecedentes:\n${facts}` : "",
+    court ? `Juzgado u órgano competente:\n${court}` : "",
+    caseNumber ? `Expediente o referencia:\n${caseNumber}` : "",
+    proceduralStage ? `Etapa procesal o administrativa:\n${proceduralStage}` : "",
+    facts ? `Hechos / Antecedentes (respeta su secuencia y no agregues hechos):\n${facts}` : "",
+    pretension ? `Pretensión o resultado solicitado:\n${pretension}` : "",
+    evidence ? `Pruebas y documentos disponibles:\n${evidence}` : "",
+    legalArguments ? `Fundamentos jurídicos propuestos para analizar y verificar:\n${legalArguments}` : "",
     terms ? `Condiciones / Petitorio / Cláusulas solicitadas:\n${terms}` : "",
-    `Incluye: encabezamiento formal paraguayo, comparecencia o personería, exposición clara de cláusulas o hechos numerados, fundamentación en derecho paraguayo (leyes y artículos vigentes), petitorio o estipulaciones finales, jurisdicción de los tribunales de ${city} (o la que corresponda), y espacios de firma en formato limpio Markdown.`,
-    `Utiliza marcadores claros como [COMPLETAR: ...] solo para datos faltantes como número de C.I., RUC, matrícula CSJ o cuenta bancaria.`,
+    specialInstructions ? `Instrucciones especiales:\n${specialInstructions}` : "",
+    `Estructura el instrumento según su naturaleza y etapa: encabezamiento y órgano destinatario; personería y legitimación cuando corresponda; objeto; antecedentes relevantes; fundamentos fácticos y jurídicos; tratamiento de prueba; petitorio claro y numerado; cierre, lugar, fecha y firmas. No fuerces secciones que no correspondan al tipo de escrito.`,
+    `No inventes juzgado, expediente, nombres, fechas, hechos, documentos, artículos, precedentes, plazos ni datos de personería. Usa [COMPLETAR: ...] únicamente para datos esenciales faltantes y [VERIFICAR: ...] para extremos jurídicos que no puedan confirmarse con fuente oficial. No conviertas hipótesis en hechos probados. Devuelve el documento en español jurídico paraguayo, formal, conciso y editable en Markdown.`,
   ]
     .filter(Boolean)
     .join("\n\n");
 
   try {
-    const chosenModel = fastMode ? "gemini-3.5-flash-lite" : "gemini-helium";
+    const chosenModel = "gemini-helium";
     const dynamic = await prepareDynamicLegalContext(
-      `${docType} ${title ?? ""} ${facts ?? ""} ${terms ?? ""}`,
+      `${docType} ${title ?? ""} ${court ?? ""} ${proceduralStage ?? ""} ${facts ?? ""} ${pretension ?? ""} ${legalArguments ?? ""} ${terms ?? ""}`,
       {
         module: "drafts_generate",
         uid: req.authUser?.uid,
-        enableLiveProbe: !fastMode,
-        webSearchSupported: !fastMode,
-        maxProbeSources: 2,
+        enableLiveProbe: true,
+        webSearchSupported: true,
+        maxProbeSources: 3,
       }
     );
-    const autoWebSearch = dynamic.intent.needsLiveVerification && !fastMode;
+    const autoWebSearch = true;
     const requestPayload: Record<string, unknown> = {
       model: chosenModel,
       input: prompt,
@@ -942,13 +949,11 @@ app.post("/api/drafts/generate", requireAuth, heavyAiLimiter, async (req, res) =
         buildLegalSafetyRulesBlock("full") +
         "\n\n" +
         dynamic.promptContext +
-        (autoWebSearch
-          ? "\n\nBÚSQUEDA JURÍDICA WEB ACTIVA: consulta y contrasta la normativa paraguaya en fuentes oficiales; prioriza BACN, Gaceta Oficial, CSJ y Poder Judicial. Cita enlaces directos y no atribuyas vigencia si no está comprobada."
-          : "\n\nMODO RÁPIDO: la búsqueda web está desactivada. No afirmes haber verificado vigencia o jurisprudencia actual; marca los puntos no comprobados como [no_comprobada] o [VERIFICAR NORMA]."),
-      generation_config: fastMode ? { thinking_level: "minimal" } : undefined,
+        "\n\nBÚSQUEDA JURÍDICA WEB OBLIGATORIA: consulta y contrasta en esta generación la normativa, jurisprudencia y reglamentación pertinentes en fuentes oficiales paraguayas. Prioriza BACN para leyes; Gaceta Oficial para publicación y vigencia; CSJ/Poder Judicial para jurisprudencia y acordadas; y el organismo competente para normativa administrativa. Cita enlaces directos. Distingue vigente, modificada, derogada, antecedente y no verificada. Si no recuperas respaldo oficial suficiente, adviértelo y deja el extremo señalado para cotejo; nunca fabriques citas.\n\n" +
+        "CONTROL DE CALIDAD: adapta el formato al tipo de escrito y fuero; verifica coherencia entre hechos, pretensión, prueba y petitorio; señala contradicciones o datos faltantes sin completarlos por inferencia. La salida es un borrador para revisión profesional, no una presentación judicial automática.",
       store: false,
     };
-    if (autoWebSearch) requestPayload.tools = [{ type: "google_search" }];
+    requestPayload.tools = [{ type: "google_search" }];
     const interaction = await ai.interactions.create(requestPayload as any);
     const allSources = extractSources(interaction);
     const sources = allSources.filter((source) => isOfficialParaguayLegalSource(source.url));
