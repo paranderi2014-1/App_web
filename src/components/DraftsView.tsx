@@ -295,7 +295,7 @@ export function DraftsView({
       };
       onChangeDrafts((prev) => prev.map((d) => (d.id === activeDraftId ? updatedDraft : d)));
       await onPersistDraft?.(updatedDraft);
-      if (onLoadAuditTrail) setAuditHistory(await onLoadAuditTrail(updatedDraft.id));
+      if (onLoadAuditTrail) void onLoadAuditTrail(updatedDraft.id).then(setAuditHistory).catch(() => undefined);
       onAuditEvent?.(audit.action, audit.details, updatedDraft.id);
       setApprovalConfirmed(false);
     } else {
@@ -315,7 +315,7 @@ export function DraftsView({
       newDraft.auditTrail = [makeAuditEvent("draft.created", "Se creó un escrito manualmente.")];
       onChangeDrafts((prev) => [newDraft, ...prev]);
       await onPersistDraft?.(newDraft);
-      if (onLoadAuditTrail) setAuditHistory(await onLoadAuditTrail(newDraft.id));
+      if (onLoadAuditTrail) void onLoadAuditTrail(newDraft.id).then(setAuditHistory).catch(() => undefined);
       setActiveDraftId(newDraft.id);
       onAuditEvent?.("draft.created", "Se creó un escrito manualmente.", newDraft.id);
     }
@@ -510,7 +510,7 @@ export function DraftsView({
     onChangeDrafts((prev) => prev.map((item) => item.id === updated.id ? updated : item));
     setVersionHistory(updated.versions || []);
     await onPersistDraft?.(updated);
-    if (onLoadAuditTrail) setAuditHistory(await onLoadAuditTrail(updated.id));
+    if (onLoadAuditTrail) void onLoadAuditTrail(updated.id).then(setAuditHistory).catch(() => undefined);
     onAuditEvent?.(audit.action, audit.details, updated.id);
     setApprovalConfirmed(false);
   };
