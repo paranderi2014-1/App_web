@@ -254,7 +254,10 @@ export function DocumentsView({
         ? data.sources
             .filter((source: any) => typeof source?.url === "string" && /^https?:\/\//i.test(source.url))
             .slice(0, 12)
-            .map((source: any) => `- [${String(source.title || "Fuente oficial").replace(/[\[\]]/g, "")}](${source.url})`)
+            .map((source: any) => {
+              const kind = source.hierarchy === "primaria" ? "Fuente oficial primaria" : source.hierarchy === "secundaria" ? "Fuente secundaria" : "Fuente no clasificada";
+              return `- [${kind}: ${String(source.title || "Recurso consultado").replace(/[\[\]]/g, "")}](${source.url})`;
+            })
         : [];
       const answerWithSources = [
         String(data.answer || ""),
