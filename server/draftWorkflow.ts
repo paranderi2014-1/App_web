@@ -206,6 +206,12 @@ export function registerDraftWorkflowRoutes(
         if (String(snap.get("orgId") || "") !== actor.orgId) {
           throw Object.assign(new Error("Selecciona el estudio al que pertenece este escrito para remitirlo a revisión."), { status: 403, code: "DRAFT_ORG_MISMATCH" });
         }
+        const currentHash = hashContent(JSON.stringify({
+          title: snap.get("title"), docType: snap.get("docType"), city: snap.get("city"), content: snap.get("content"),
+        }));
+        if (!snap.get("contentHash") || currentHash !== snap.get("contentHash")) {
+          throw Object.assign(new Error("El contenido del escrito cambió fuera del circuito de versiones. Guarda una nueva versión antes de remitirlo."), { status: 409, code: "DRAFT_CONTENT_TAMPERED" });
+        }
         if (Number(snap.get("versionNumber")) !== versionNumber) {
           throw Object.assign(new Error("La versión cambió. Guarda y vuelve a remitir el escrito."), { status: 409, code: "DRAFT_VERSION_STALE" });
         }
@@ -260,6 +266,12 @@ export function registerDraftWorkflowRoutes(
         }
         if (String(snap.get("orgId") || "") !== actor.orgId) {
           throw Object.assign(new Error("La decisión debe registrarse desde el estudio al que pertenece este escrito."), { status: 403, code: "DRAFT_ORG_MISMATCH" });
+        }
+        const currentHash = hashContent(JSON.stringify({
+          title: snap.get("title"), docType: snap.get("docType"), city: snap.get("city"), content: snap.get("content"),
+        }));
+        if (!snap.get("contentHash") || currentHash !== snap.get("contentHash")) {
+          throw Object.assign(new Error("La versión fue alterada fuera del circuito de control. Debe guardarse y auditarse una nueva versión."), { status: 409, code: "DRAFT_CONTENT_TAMPERED" });
         }
         if (snap.get("reviewStatus") !== "pending_approval" || Number(snap.get("submittedVersionNumber")) !== decision.versionNumber || Number(snap.get("versionNumber")) !== decision.versionNumber) {
           throw Object.assign(new Error("La versión remitida ya no está pendiente o fue modificada. Debe remitirse nuevamente."), { status: 409, code: "REVIEW_VERSION_MISMATCH" });
@@ -388,7 +400,14 @@ export function registerDraftWorkflowRoutes(
       const versionNumber = Number(current?.versionNumber || 0);
       const content = String(current?.content || "");
       if (!content.trim() || versionNumber < 1) { fail(res, 409, "DRAFT_NOT_READY_FOR_AUDIT", "Guarda una versión completa antes de solicitar la auditoría."); return; }
-      const contentHash = String(current?.contentHash || hashContent(content));
+      const contentHash = String(current?.contentHash || "");
+      const actualHash = hashContent(JSON.stringify({
+        title: current?.title, docType: current?.docType, city: current?.city, content,
+      }));
+      if (!contentHash || actualHash !== contentHash) {
+        fail(res, 409, "DRAFT_CONTENT_TAMPERED", "El contenido fue alterado fuera del circuito de versiones. Guarda una nueva versión antes de auditar.");
+        return;
+      }
       const versionRef = ref.collection("versions").doc("server-v" + String(versionNumber).padStart(6, "0"));
       const versionSnap = await versionRef.get();
       if (!versionSnap.exists || String(versionSnap.get("contentHash") || "") !== contentHash) { fail(res, 409, "DRAFT_AUDIT_VERSION_MISMATCH", "La versión que se auditará no coincide con el historial íntegro."); return; }
