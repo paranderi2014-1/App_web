@@ -305,9 +305,19 @@ export function DocumentsView({
               return `- [${kind}: ${String(source.title || "Recurso consultado").replace(/[\[\]]/g, "")}](${source.url})`;
             })
         : [];
+      const evidenceLinks = Array.isArray(data.documentEvidence)
+        ? data.documentEvidence.slice(0, 8).map((item: any) => {
+            const reference = String(item.reference || "D");
+            const location = String(item.location || "Ubicación no identificada");
+            const chunk = Number(item.chunkIndex || 0);
+            const excerpt = String(item.excerpt || "").replace(/\s+/g, " ").slice(0, 500);
+            return `- [${reference}] ${location} · fragmento ${chunk}: “${excerpt}${excerpt.length >= 500 ? "…" : ""}”`;
+          })
+        : [];
       const answerWithSources = [
         String(data.answer || ""),
-        ...(sourceLinks.length > 0 ? ["", "Fuentes consultadas:", ...sourceLinks] : []),
+        ...(evidenceLinks.length > 0 ? ["", "Evidencia documental recuperada:", ...evidenceLinks] : []),
+        ...(sourceLinks.length > 0 ? ["", "Fuentes jurídicas consultadas:", ...sourceLinks] : []),
       ].join("\n");
       const entry: DocumentQaEntry = {
         id: `qa-${Date.now()}`,
