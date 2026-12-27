@@ -368,6 +368,7 @@ export function DraftsView({
         versions,
         reviewStatus: "draft",
         approval: undefined,
+        latestAudit: changed ? undefined : activeDraft.latestAudit,
         sourceWarning: changed ? "Se modificó el texto al remitirlo a aprobación; la auditoría jurídica debe repetirse sobre esta versión." : activeDraft.sourceWarning,
         updatedAt: new Date().toISOString(),
       };
@@ -376,6 +377,7 @@ export function DraftsView({
       const pending = { ...updated, reviewStatus: "pending_approval" as const };
       onChangeDrafts((prev) => prev.map((item) => item.id === pending.id ? pending : item));
       setVersionHistory(versions);
+      if (onLoadAuditTrail) setAuditHistory(await onLoadAuditTrail(pending.id));
       setApprovalConfirmed(false);
       onAuditEvent?.("draft.submitted_for_approval", "El escrito fue remitido a revisión profesional, con versión identificada.", pending.id);
     } catch (err: any) {
@@ -415,6 +417,7 @@ export function DraftsView({
         updatedAt: new Date().toISOString(),
       };
       onChangeDrafts((prev) => prev.map((item) => item.id === updated.id ? updated : item));
+      if (onLoadAuditTrail) setAuditHistory(await onLoadAuditTrail(updated.id));
       onAuditEvent?.(audit.action, audit.details, updated.id);
       setApprovalConfirmed(false);
     } catch (err: any) {
@@ -437,6 +440,7 @@ export function DraftsView({
       const audit = makeAuditEvent("draft.changes_requested", reviewReason.trim());
       const updated = { ...activeDraft, reviewStatus: "changes_requested" as const, reviewReason: reviewReason.trim(), approval: undefined, auditTrail: [...(activeDraft.auditTrail || []), audit], updatedAt: new Date().toISOString() };
       onChangeDrafts((prev) => prev.map((item) => item.id === updated.id ? updated : item));
+      if (onLoadAuditTrail) setAuditHistory(await onLoadAuditTrail(updated.id));
       onAuditEvent?.(audit.action, audit.details, updated.id);
       setReviewReason("");
     } catch (err: any) {
@@ -480,6 +484,7 @@ export function DraftsView({
       const audit = data.audit as DraftLegalAudit;
       setAuditReport(audit);
       onChangeDrafts((prev) => prev.map((item) => item.id === activeDraft.id ? { ...item, latestAudit: audit } : item));
+      if (onLoadAuditTrail) setAuditHistory(await onLoadAuditTrail(activeDraft.id));
       setLastTrace((audit as any).legalTrace ?? null);
       onAuditEvent?.("draft.legal_audit_completed", "Auditoría jurídica independiente de la versión " + audit.versionNumber + ".", activeDraft.id);
     } catch (err: any) {
@@ -494,7 +499,7 @@ export function DraftsView({
     const nextNumber = (activeDraft.versionNumber || 0) + 1;
     const restored = { title: version.title, docType: version.docType, city: version.city, content: version.content };
     const audit = makeAuditEvent("draft.version_restored", "Se restauró la versión " + version.versionNumber + "; se creó la versión " + nextNumber + ".");
-    const updated: SavedDraft = { ...activeDraft, ...restored, versionNumber: nextNumber, versions: [...(versionHistory.length ? versionHistory : (activeDraft.versions || [])), makeVersion(restored, nextNumber, "Restauración de la versión " + version.versionNumber + ".")], reviewStatus: "draft", approval: undefined, sourceWarning: "Se restauró una versión histórica. Verificar nuevamente vigencia normativa y fuentes antes de aprobar.", auditTrail: [...(activeDraft.auditTrail || []), audit], updatedAt: new Date().toISOString() };
+    const updated: SavedDraft = { ...activeDraft, ...restored, versionNumber: nextNumber, versions: [...(versionHistory.length ? versionHistory : (activeDraft.versions || [])), makeVersion(restored, nextNumber, "Restauración de la versión " + version.versionNumber + ".")], reviewStatus: "draft", approval: undefined, latestAudit: undefined, sourceWarning: "Se restauró una versión histórica. Verificar nuevamente vigencia normativa y fuentes antes de aprobar.", auditTrail: [...(activeDraft.auditTrail || []), audit], updatedAt: new Date().toISOString() };
     setTitle(restored.title);
     setEditorText(restored.content);
     setLastTrace(null);
@@ -815,7 +820,7 @@ export function DraftsView({
                 </details>
               )}
               {activeDraft.approval && <p className="text-[11px] text-[#374151]">Aprobación declarada por {activeDraft.approval.approvedByName || activeDraft.approval.approvedByEmail} · Matrícula CSJ {activeDraft.approval.professionalRegistration} · {formatShortDate(activeDraft.approval.approvedAt)} · versión {activeDraft.approval.versionNumber}</p>}
-              {(activeDraft.versions?.length || 0) > 0 && (
+              {(versionHistory.length || activeDraft.versions?.length || 0) > 0 && (
                 <details className="border-t border-[#E5E7EB] pt-3">
                   <summary className="cursor-pointer text-xs font-medium text-[#374151]">Historial de versiones ({versionHistory.length || activeDraft.versions?.length || 0})</summary>
                   <div className="mt-2 space-y-2 max-h-48 overflow-y-auto">
@@ -831,7 +836,7 @@ export function DraftsView({
               {(auditHistory.length || activeDraft.auditTrail?.length || 0) > 0 && (
                 <details className="border-t border-[#E5E7EB] pt-3">
                   <summary className="cursor-pointer text-xs font-medium text-[#374151]">Auditoría del escrito ({auditHistory.length || activeDraft.auditTrail?.length || 0})</summary>
-                  <ol className="mt-2 space-y-1 max-h-40 overflow-y-auto">{[...(auditHistory.length ? auditHistory : (activeDraft.auditTrail || []))].reverse().map((event) => <li key={event.id} className="text-[10px] text-[#4B5563]">{formatShortDate(event.createdAt)} · {event.action} · {event.actorEmail || "Sesión local"} — {event.details}</li>)}</ol>
+                  <ol className="mt-2 space-y-1 max-h-40 overflow-y-auto">{[...(auditHistory.length ? auditHistory : (activeDraft.auditTrail || []))].reverse().map((event) => <li key={event.id} className="text-[10px] text-[#4B5563]">{formatShortDate(event.createdAt)} · {event.action} · {event.actorEmail || "Sesión local"} · {event.source === "server" ? "Servidor" : event.source === "legacy_client" ? "Historial anterior" : "Local"} — {event.details}</li>)}</ol>
                 </details>
               )}
             </div>
