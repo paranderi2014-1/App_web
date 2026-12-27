@@ -304,6 +304,21 @@ export function registerDraftWorkflowRoutes(
     }
   });
 
+  app.delete("/api/drafts/:draftId/workflow", requireAuth, standardRateLimit, async (req, res) => {
+    const actor = actorOf(req);
+    const draftId = String(req.params.draftId || "");
+    if (!actor || !ID_PATTERN.test(draftId)) { fail(res, 400, "DRAFT_ID_INVALID", "El identificador del escrito no es válido."); return; }
+    try {
+      const ref = draftPath(actor.uid, draftId);
+      const snap = await ref.get();
+      if (!requireOwnedDraft(actor, snap.data())) { fail(res, 404, "DRAFT_NOT_FOUND", "No se encontró el escrito solicitado."); return; }
+      await db().recursiveDelete(ref);
+      res.json({ ok: true, deleted: true, draftId });
+    } catch (error) {
+      const err = error as Error & { message?: string };
+      fail(res, 503, "DRAFT_DELETE_ERROR", err.message || "No se pudo eliminar el escrito y su historial.");
+    }
+  });
   app.get("/api/drafts/:draftId/workflow/history", requireAuth, standardRateLimit, async (req, res) => {
     const actor = actorOf(req);
     const draftId = String(req.params.draftId || "");
