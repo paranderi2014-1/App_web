@@ -22,6 +22,18 @@ const DraftSaveSchema = z.object({
   legalTrace: z.record(z.string(), z.unknown()).optional(),
   sources: z.array(z.record(z.string(), z.unknown())).max(10).optional(),
   sourceWarning: z.string().max(1000).optional(),
+  versions: z.array(z.object({
+    id: z.string().max(100).optional(),
+    versionNumber: z.number().int().min(1).max(9999),
+    title: z.string().max(200),
+    docType: z.string().max(200),
+    city: z.string().max(120),
+    content: z.string().max(50000),
+    createdAt: z.string().max(80).optional(),
+    createdByUid: z.string().max(128).optional(),
+    createdByEmail: z.string().max(200).optional(),
+    changeSummary: z.string().max(500).optional(),
+  })).max(250).optional(),
 });
 
 const DecisionSchema = z.object({
@@ -106,10 +118,17 @@ export function registerDraftWorkflowRoutes(
     const ref = draftPath(actor.uid, draftId);
     const versionRef = ref.collection("versions").doc("server-v" + String(input.versionNumber).padStart(6, "0"));
     const auditRef = ref.collection("workflowAudit").doc();
-
+    const legacyVersions = [...new Map((input.versions || [])
+      .filter((version) => version.versionNumber < input.versionNumber && version.content.trim())
+      .map((version) => [version.versionNumber, version] as const)).values()];
+    const legacyVersionRefs = legacyVersions.map((version) =>
+      ref.collection("versions").doc("server-v" + String(version.versionNumber).padStart(6, "0"))
+    );
     try {
       await db().runTransaction(async (tx) => {
-        const [draftSnap, versionSnap] = await Promise.all([tx.get(ref), tx.get(versionRef)]);
+        const snapshots = await Promise.all([tx.get(ref), tx.get(versionRef), ...legacyVersionRefs.map((versionDoc) => tx.get(versionDoc))]);
+        const [draftSnap, versionSnap] = snapshots;
+        const legacySnapshots = snapshots.slice(2);
         const existing = draftSnap.exists ? draftSnap.data() : undefined;
         if (existing && !requireOwnedDraft(actor, existing)) {
           throw Object.assign(new Error("No tienes acceso a este escrito."), { status: 403, code: "DRAFT_FORBIDDEN" });
@@ -126,6 +145,28 @@ export function registerDraftWorkflowRoutes(
         }
 
         const now = FieldValue.serverTimestamp();
+        legacyVersions.forEach((version, index) => {
+          const legacySnap = legacySnapshots[index];
+          const legacyHash = hashContent(JSON.stringify({ title: version.title, docType: version.docType, city: version.city, content: version.content }));
+          if (legacySnap.exists) {
+            if (legacySnap.get("contentHash") && String(legacySnap.get("contentHash")) !== legacyHash) {
+              throw Object.assign(new Error("El historial contiene dos contenidos distintos para la misma versión."), { status: 409, code: "LEGACY_VERSION_CONFLICT" });
+            }
+            return;
+          }
+          tx.create(legacyVersionRefs[index], {
+            versionNumber: version.versionNumber,
+            title: version.title, docType: version.docType, city: version.city, content: version.content,
+            contentHash: legacyHash,
+            changeSummary: version.changeSummary || "Versión importada del historial anterior.",
+            createdByUid: "", createdByEmail: "",
+            claimedCreatedByUid: version.createdByUid || "",
+            claimedCreatedByEmail: version.createdByEmail || "",
+            createdAt: version.createdAt || now,
+            migratedAt: now, migratedByUid: actor.uid,
+            provenance: "legacy_client_unverified",
+          });
+        });
         if (!versionSnap.exists) {
           tx.create(versionRef, {
             versionNumber: input.versionNumber,
