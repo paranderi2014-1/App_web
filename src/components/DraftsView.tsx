@@ -206,6 +206,7 @@ export function DraftsView({
       newDraft.auditTrail = [makeAuditEvent("draft.created", "Se generó el borrador inicial.")];
       onChangeDrafts((prev) => [newDraft, ...prev]);
       onPersistDraft?.(newDraft);
+      onAuditEvent?.("draft.created", "Se generó un nuevo borrador con búsqueda jurídica web.", newDraft.id);
       setActiveDraftId(newDraft.id);
       setEditorText(data.draft);
       setLastTrace(data.legalTrace ?? null);
@@ -606,7 +607,7 @@ const handleRequestChanges = () => {
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <p className="text-xs font-semibold text-[#111827]">Control profesional del escrito</p>
-                  <p className="text-[11px] text-[#6B7280]">Versión {activeDraft.versionNumber || 1} · {activeDraft.versions?.length || 0} versiones conservadas</p>
+                  <p className="text-[11px] text-[#6B7280]">Versión {activeDraft.versionNumber || 1} · {versionHistory.length || activeDraft.versions?.length || 0} versiones conservadas</p>
                 </div>
                 <span className="text-[11px] font-semibold px-2.5 py-1 rounded-full border border-[#D1D5DB] bg-white text-[#374151]">
                   {activeStatus === "approved" ? "Aprobación profesional declarada" : activeStatus === "pending_approval" ? "Pendiente de aprobación" : activeStatus === "changes_requested" ? "Requiere modificaciones" : "Borrador en edición"}
@@ -634,7 +635,7 @@ const handleRequestChanges = () => {
               {activeDraft.approval && <p className="text-[11px] text-[#374151]">Aprobación declarada por {activeDraft.approval.approvedByName || activeDraft.approval.approvedByEmail} · Matrícula CSJ {activeDraft.approval.professionalRegistration} · {formatShortDate(activeDraft.approval.approvedAt)} · versión {activeDraft.approval.versionNumber}</p>}
               {(activeDraft.versions?.length || 0) > 0 && (
                 <details className="border-t border-[#E5E7EB] pt-3">
-                  <summary className="cursor-pointer text-xs font-medium text-[#374151]">Historial de versiones ({activeDraft.versions?.length || 0})</summary>
+                  <summary className="cursor-pointer text-xs font-medium text-[#374151]">Historial de versiones ({versionHistory.length || activeDraft.versions?.length || 0})</summary>
                   <div className="mt-2 space-y-2 max-h-48 overflow-y-auto">
                     {[...(versionHistory.length ? versionHistory : (activeDraft.versions || []))].slice().reverse().map((version) => (
                       <div key={version.id} className="flex items-center justify-between gap-3 border border-[#E5E7EB] bg-white rounded-md px-3 py-2">
