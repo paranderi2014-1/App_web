@@ -665,7 +665,9 @@ app.post(
       const analysisInstruction =
         `Analiza rigurosamente este documento bajo el derecho paraguayo.\n` +
         (customPrompt ? `Enfoque solicitado por el usuario: ${customPrompt}\n` : "") +
-        `Extrae toda la información clave en el formato JSON solicitado. No inventes datos que no figuren en el documento; si un campo no aparece, deja un arreglo vacío o indica "No especificado en el documento".`;
+        `Extrae toda la información clave en el formato JSON solicitado. No inventes datos que no figuren en el documento; si un campo no aparece, deja un arreglo vacío o indica "No especificado en el documento". ` +
+        `Incluye extractoTexto con citas textuales breves y fieles del documento, hasta 12000 caracteres, para permitir preguntas de seguimiento después de recargar. ` +
+        `Si no puedes extraer texto con fiabilidad, devuelve extractoTexto como cadena vacía; no reconstruyas contenido ilegible.`;
 
       inputBlocks.push({ type: "text", text: analysisInstruction });
 
@@ -684,6 +686,7 @@ app.post(
             properties: {
               titulo: { type: "string" },
               tipoDocumento: { type: "string" },
+              extractoTexto: { type: "string" },
               resumenEjecutivo: { type: "string" },
               partes: { type: "array", items: { type: "string" } },
               fechasClave: {
@@ -716,6 +719,7 @@ app.post(
             required: [
               "titulo",
               "tipoDocumento",
+              "extractoTexto",
               "resumenEjecutivo",
               "partes",
               "fechasClave",
@@ -755,7 +759,11 @@ app.post(
         mimeType: validation.standardMime,
         sizeBytes: file.size,
         analysis,
-        extractedTextPreview: extractedText ? extractedText.slice(0, 12000) : "",
+        extractedTextPreview: extractedText
+          ? extractedText.slice(0, 12000)
+          : typeof analysis.extractoTexto === "string"
+            ? analysis.extractoTexto.slice(0, 12000)
+            : "",
         legalTrace: dynamic.legalTrace,
       });
     } catch (err: any) {
