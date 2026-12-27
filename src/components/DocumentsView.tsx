@@ -315,8 +315,11 @@ export function DocumentsView({
         : [];
       const caseDocuments = [activeDoc, ...linkedDocuments];
       if (caseDocuments.length > 8) {
-        throw new Error("Este flujo admite hasta 8 documentos vinculados por consulta para mantener una recuperación documental acotada. Divide la consulta por grupos de documentos.");
+        throw new Error("Este flujo admite hasta 8 registros vinculados por consulta para mantener una recuperación documental acotada. Divide la consulta por grupos de documentos.");
       }
+      const documentBearingDocs = caseDocuments.filter((item) =>
+        item.mimeType !== "application/x-lexia-case"
+      );
       const documentContext = [
         `Expediente: ${activeDoc.caseMetadata?.caseNumber || "Número no registrado"}`,
         `Fuero: ${activeDoc.caseMetadata?.jurisdiction || "No registrado"}`,
@@ -341,16 +344,15 @@ export function DocumentsView({
       formData.append("documentContext", documentContext);
       let documentChunks: DocumentChunkRecord[] = [];
       if (uid) {
-        const indexedDocuments = caseDocuments.filter((item) => Number(item.chunkCount || 0) > 0);
-        if (caseDocuments.length > 1 && indexedDocuments.length !== caseDocuments.length) {
-          const missing = caseDocuments.filter((item) => !item.chunkCount).map((item) => item.fileName);
-          throw new Error(`Para consultar el expediente completo, primero indexa todos los documentos vinculados: ${missing.join(", ")}.`);
+        const unindexed = documentBearingDocs.filter((item) => !item.chunkCount);
+        if (documentBearingDocs.length > 0 && unindexed.length > 0) {
+          throw new Error(`Para consultar el expediente completo, primero indexa todos los documentos vinculados: ${unindexed.map((item) => item.fileName).join(", ")}.`);
         }
-        const chunkSets = await Promise.all(caseDocuments.map((item) =>
+        const chunkSets = await Promise.all(documentBearingDocs.map((item) =>
           loadDocumentChunks(uid, item.id).catch(() => [])
         ));
-        for (let index = 0; index < caseDocuments.length; index++) {
-          const sourceDoc = caseDocuments[index];
+        for (let index = 0; index < documentBearingDocs.length; index++) {
+          const sourceDoc = documentBearingDocs[index];
           const chunks = chunkSets[index];
           if (sourceDoc.chunkCount && chunks.length === 0) {
             throw new Error(`No se pudieron recuperar los fragmentos de ${sourceDoc.fileName}. Reconstruye su índice antes de consultar el expediente.`);
@@ -360,6 +362,9 @@ export function DocumentsView({
             location: `${sourceDoc.fileName} · ${chunk.location}`.slice(0, 160),
           })));
         }
+      }
+      if (documentChunks.length === 0 && !selectedFile && !activeDoc.extractedTextPreview && !activeDoc.analysis.resumenEjecutivo.trim()) {
+        throw new Error("Este expediente todavía no contiene documentos analizables. Adjunta un archivo y asígnale el mismo número de expediente para consultarlo.");
       }
       if (documentChunks.length > 0) {
         formData.append("documentChunks", JSON.stringify(documentChunks));
