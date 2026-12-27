@@ -463,6 +463,7 @@ export function DraftsView({
       const audit = makeAuditEvent("draft.rejected", reviewReason.trim());
       const updated = { ...activeDraft, reviewStatus: "rejected" as const, reviewReason: reviewReason.trim(), approval: undefined, auditTrail: [...(activeDraft.auditTrail || []), audit], updatedAt: new Date().toISOString() };
       onChangeDrafts((prev) => prev.map((item) => item.id === updated.id ? updated : item));
+      if (onLoadAuditTrail) setAuditHistory(await onLoadAuditTrail(updated.id));
       onAuditEvent?.(audit.action, audit.details, updated.id);
       setReviewReason("");
     } catch (err: any) {
