@@ -642,6 +642,14 @@ export function DocumentsView({
                     subtitle={activeDoc.fileName}
                     content={buildReportExport(activeDoc)}
                   />
+                  <button
+                    type="button"
+                    onClick={() => handleSendToSemantic(activeDoc)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[#162B4D] border border-[#C7D2E0] hover:bg-[#F3F6FA] rounded-md cursor-pointer"
+                    title="Guarda la ficha y el resumen; el contenido íntegro permanece indexado por expediente en su RAG propio"
+                  >
+                    Añadir ficha a biblioteca
+                  </button>
                   {onSendToDraft && (
                     <button
                       type="button"
@@ -667,6 +675,20 @@ export function DocumentsView({
                   </button>
                 </div>
               </div>
+
+              {activeDoc.extractedTextPreview && (
+                <details className="border border-[#E5E7EB] bg-[#F9FAFB] p-4">
+                  <summary className="text-sm font-medium text-[#162B4D] cursor-pointer">
+                    Consultar vista previa del texto extraído
+                  </summary>
+                  <p className="mt-2 text-[11px] text-[#6B7280]">
+                    Vista previa limitada a 12.000 caracteres. Para consultas sobre el documento completo utiliza el índice RAG o adjunta el original.
+                  </p>
+                  <pre className="mt-3 max-h-80 overflow-auto whitespace-pre-wrap break-words text-xs leading-relaxed text-[#374151]">
+                    {activeDoc.extractedTextPreview}
+                  </pre>
+                </details>
+              )}
 
               <div className="space-y-2">
                 <h3 className="text-sm font-semibold text-[#111827]">Resumen ejecutivo</h3>
