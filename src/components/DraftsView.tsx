@@ -29,6 +29,17 @@ const DOC_TYPES = [
   { id: "Intimación extrajudicial / Notificación de cobro", label: "Intimación extrajudicial" },
   { id: "Poder Especial para asuntos judiciales", label: "Poder especial" },
   { id: "Dictamen jurídico profesional", label: "Dictamen jurídico" },
+  { id: "Escrito de mero trámite", label: "Escrito de mero trámite" },
+  { id: "Solicitud de medida cautelar", label: "Solicitud de medida cautelar" },
+  { id: "Incidente de nulidad procesal", label: "Incidente de nulidad procesal" },
+  { id: "Recurso de reposición", label: "Recurso de reposición" },
+  { id: "Recurso de apelación", label: "Recurso de apelación" },
+  { id: "Contestación de traslado", label: "Contestación de traslado" },
+  { id: "Alegato de bien probado", label: "Alegato de bien probado" },
+  { id: "Solicitud de regulación de honorarios", label: "Regulación de honorarios" },
+  { id: "Recurso administrativo", label: "Recurso administrativo" },
+  { id: "Descargo en sumario administrativo", label: "Descargo en sumario administrativo" },
+  { id: "Nota o presentación administrativa", label: "Nota / presentación administrativa" },
   { id: "Estatuto social de Empresa por Acciones Simplificadas (EAS - Ley 6480/2020)", label: "Estatuto EAS (Ley 6480/2020)" },
 ];
 
@@ -48,9 +59,15 @@ export function DraftsView({
   const [title, setTitle] = useState(initialContent?.title ?? "");
   const [city, setCity] = useState("Asunción");
   const [parties, setParties] = useState("");
+  const [court, setCourt] = useState("");
+  const [caseNumber, setCaseNumber] = useState("");
+  const [proceduralStage, setProceduralStage] = useState("");
   const [facts, setFacts] = useState("");
+  const [pretension, setPretension] = useState("");
+  const [evidence, setEvidence] = useState("");
+  const [legalArguments, setLegalArguments] = useState("");
   const [terms, setTerms] = useState("");
-  const [fastMode, setFastMode] = useState(false);
+  const [specialInstructions, setSpecialInstructions] = useState("");
   const [generating, setGenerating] = useState(false);
   const [error, setError] = useState("");
   const [editorText, setEditorText] = useState(initialContent?.content ?? drafts[0]?.content ?? "");
@@ -105,7 +122,10 @@ export function DraftsView({
       const res = await authenticatedFetch("/api/drafts/generate", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ docType, title, city, parties, facts, terms, fastMode }),
+        body: JSON.stringify({
+          docType, title, city, parties, court, caseNumber, proceduralStage,
+          facts, pretension, evidence, legalArguments, terms, specialInstructions,
+        }),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -253,6 +273,22 @@ export function DraftsView({
               />
             </div>
 
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium text-[#374151]">Juzgado / órgano competente</label>
+                <input value={court} onChange={(e) => setCourt(e.target.value)} placeholder="Ej. Juzgado de Primera Instancia..." className="w-full border border-[#D1D5DB] rounded-md px-3 py-2 text-sm" />
+              </div>
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium text-[#374151]">Expediente / referencia</label>
+                <input value={caseNumber} onChange={(e) => setCaseNumber(e.target.value)} placeholder="Número y año (si existe)" className="w-full border border-[#D1D5DB] rounded-md px-3 py-2 text-sm" />
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium text-[#374151]">Etapa procesal / administrativa</label>
+              <input value={proceduralStage} onChange={(e) => setProceduralStage(e.target.value)} placeholder="Ej. traslado, apertura a prueba, ejecución, sumario..." className="w-full border border-[#D1D5DB] rounded-md px-3 py-2 text-sm" />
+            </div>
+
             <div className="space-y-1.5">
               <label className="text-xs font-medium text-[#374151]">Hechos / Antecedentes</label>
               <textarea
@@ -262,6 +298,21 @@ export function DraftsView({
                 placeholder="Describe el objeto, inmueble, relación laboral o hechos relevantes..."
                 className="w-full border border-[#D1D5DB] rounded-md px-3 py-2 text-sm"
               />
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium text-[#374151]">Pretensión / resultado solicitado</label>
+              <textarea rows={2} value={pretension} onChange={(e) => setPretension(e.target.value)} placeholder="Qué debe resolverse, ordenarse, reconocerse o disponerse..." className="w-full border border-[#D1D5DB] rounded-md px-3 py-2 text-sm" />
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium text-[#374151]">Pruebas / documentos disponibles</label>
+              <textarea rows={2} value={evidence} onChange={(e) => setEvidence(e.target.value)} placeholder="Individualiza documentos, testigos, informes y demás elementos..." className="w-full border border-[#D1D5DB] rounded-md px-3 py-2 text-sm" />
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium text-[#374151]">Fundamentos jurídicos propuestos (opcional)</label>
+              <textarea rows={3} value={legalArguments} onChange={(e) => setLegalArguments(e.target.value)} placeholder="Normas, artículos, precedentes o argumentos que deben analizarse y verificarse..." className="w-full border border-[#D1D5DB] rounded-md px-3 py-2 text-sm" />
             </div>
 
             <div className="space-y-1.5">
@@ -277,14 +328,11 @@ export function DraftsView({
               />
             </div>
 
-            <label className="flex items-center gap-2 text-xs text-[#4B5563] cursor-pointer">
-              <input
-                type="checkbox"
-                checked={fastMode}
-                onChange={(e) => setFastMode(e.target.checked)}
-              />
-              Modo rápido (gemini-3.5-flash-lite)
-            </label>
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium text-[#374151]">Instrucciones especiales</label>
+              <textarea rows={2} value={specialInstructions} onChange={(e) => setSpecialInstructions(e.target.value)} placeholder="Extensión, tono, puntos que deben tratarse o evitarse..." className="w-full border border-[#D1D5DB] rounded-md px-3 py-2 text-sm" />
+            </div>
+            <p className="text-[11px] text-[#6B7280]">La búsqueda jurídica web y el contraste con fuentes oficiales se aplican en cada generación. Los datos no proporcionados se identificarán como pendientes; no se presumirán hechos ni citas.</p>
 
             {error && (
               <p className="text-xs text-[#9E1B32] bg-[#FDF2F4] border border-[#F5C2CB] px-3 py-2 rounded-md">
@@ -294,7 +342,7 @@ export function DraftsView({
 
             <button
               type="button"
-              disabled={generating || (!parties.trim() && !facts.trim() && !terms.trim())}
+              disabled={generating || (!parties.trim() && !facts.trim() && !terms.trim() && !pretension.trim())}
               onClick={() => void handleGenerate()}
               className="w-full py-2.5 text-sm font-medium text-white bg-[#162B4D] hover:bg-[#0F1F3A] disabled:opacity-50 rounded-md transition-colors cursor-pointer"
             >
