@@ -215,6 +215,19 @@ export function DocumentsView({
     try {
       const formData = new FormData();
       formData.append("question", question.trim());
+      const documentContext = [
+        `Documento: ${activeDoc.analysis.titulo || activeDoc.fileName}`,
+        `Archivo: ${activeDoc.fileName}`,
+        `Tipo: ${activeDoc.analysis.tipoDocumento}`,
+        `Resumen: ${activeDoc.analysis.resumenEjecutivo}`,
+        `Partes y organismos: ${activeDoc.analysis.partes.join("; ")}`,
+        `Fechas clave: ${activeDoc.analysis.fechasClave.map((item) => `${item.fecha}: ${item.descripcion}`).join("; ")}`,
+        `Montos y plazos: ${activeDoc.analysis.montosYPlazos.join("; ")}`,
+        `Normas mencionadas: ${activeDoc.analysis.normasAplicables.join("; ")}`,
+        `Riesgos detectados: ${activeDoc.analysis.riesgosDetectados.map((item) => `${item.nivel}: ${item.clausula} — ${item.detalle}`).join("; ")}`,
+        `Recomendaciones del análisis: ${activeDoc.analysis.recomendaciones.join("; ")}`,
+      ].join("\n").slice(0, 12000);
+      formData.append("documentContext", documentContext);
       const documentChunks = uid ? await loadDocumentChunks(uid, activeDoc.id).catch(() => []) : [];
       if (documentChunks.length > 0) {
         formData.append("documentChunks", JSON.stringify(documentChunks));
