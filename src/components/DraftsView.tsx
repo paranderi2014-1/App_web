@@ -195,6 +195,7 @@ export function DraftsView({
       setLastTrace(data.legalTrace ?? null);
       setLastSources(Array.isArray(data.sources) ? data.sources : []);
       setApprovalConfirmed(false);
+      setApprovalRegistration("");
       setPreviewMode("preview");
     } catch (err: any) {
       setError(err?.message || "Error al redactar el documento.");
@@ -279,7 +280,7 @@ export function DraftsView({
 
   const handleSubmitForApproval = () => {
     if (!activeDraft || !editorText.trim()) return;
-    const changed = activeDraft.content !== editorText;
+    const changed = activeDraft.content !== editorText || activeDraft.title !== (title.trim() || activeDraft.title);
     let versionNumber = activeDraft.versionNumber || activeDraft.versions?.length || 1;
     let versions = [...(activeDraft.versions || [])];
     if (changed) {
@@ -313,7 +314,9 @@ const handleRequestChanges = () => {
     const updated: SavedDraft = { ...activeDraft, ...restored, versionNumber: nextNumber, versions: [...(activeDraft.versions || []), makeVersion(restored, nextNumber, "Restauración de la versión " + version.versionNumber + ".")].slice(-8), reviewStatus: "draft", approval: undefined, sourceWarning: "Se restauró una versión histórica. Verificar nuevamente vigencia normativa y fuentes antes de aprobar.", auditTrail: [...(activeDraft.auditTrail || []), audit].slice(-40), updatedAt: new Date().toISOString() };
     setTitle(restored.title);
     setEditorText(restored.content);
-    persistWorkflowChange(updated, audit.action, audit.details);
+    setLastTrace(null);
+    setLastSources([]);
+    persistWorkflowChange({ ...updated, legalTrace: undefined, sources: [], sourceWarning: "Se restauró una versión histórica. Verificar nuevamente vigencia normativa y fuentes antes de aprobar." }, audit.action, audit.details);
     setApprovalConfirmed(false);
   };
 
@@ -494,6 +497,7 @@ const handleRequestChanges = () => {
                       setLastTrace(d.legalTrace ?? null);
                       setLastSources(Array.isArray(d.sources) ? d.sources : []);
                       setApprovalConfirmed(false);
+                      setApprovalRegistration("");
                       setPreviewMode("preview");
                     }}
                     className={`group px-4 py-2.5 flex items-center justify-between gap-2 cursor-pointer ${
