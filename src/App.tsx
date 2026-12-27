@@ -372,7 +372,7 @@ export default function App() {
         });
         const result = await response.json();
         if (!response.ok) throw new Error(result.error || "No se pudo sincronizar el flujo del escrito.");
-        setDrafts((prev) => prev.map((item) => item.id === draft.id ? { ...item, contentHash: result.contentHash, versionNumber: result.versionNumber } : item));
+        setDrafts((prev) => prev.map((item) => item.id === draft.id ? { ...item, contentHash: result.contentHash, integrityStatus: "intact", versionNumber: result.versionNumber } : item));
         return;
       }
       case "draft_delete": {
@@ -747,6 +747,15 @@ export default function App() {
       const response = await authenticatedFetch("/api/drafts/" + encodeURIComponent(draftId) + "/workflow/history");
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "No se pudo recuperar el historial del escrito.");
+      setDrafts((prev) => {
+        let changed = false;
+        const next = prev.map((item) => {
+          if (item.id !== draftId || item.integrityStatus === data.integrityStatus) return item;
+          changed = true;
+          return { ...item, integrityStatus: data.integrityStatus as SavedDraft["integrityStatus"] };
+        });
+        return changed ? next : prev;
+      });
       return Array.isArray(data.versions) ? data.versions as NonNullable<SavedDraft["versions"]> : [];
     },
     [user?.uid]
