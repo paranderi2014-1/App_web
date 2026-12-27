@@ -19,6 +19,7 @@ import {
   isValidModelId,
 } from "./server/gemini.ts";
 import { PARAGUAY_LEGAL_CORPUS } from "./server/legalCorpus.ts";
+import { buildDocumentIndex, retrieveDocumentContext, type IndexedDocumentChunk } from "./server/documentRag.ts";
 import {
   classifySourceHierarchy,
   isOfficialParaguayLegalSource,
@@ -694,7 +695,7 @@ app.post(
         `Analiza rigurosamente este documento bajo el derecho paraguayo.\n` +
         (customPrompt ? `Enfoque solicitado por el usuario: ${customPrompt}\n` : "") +
         `Extrae toda la información clave en el formato JSON solicitado. No inventes datos que no figuren en el documento; si un campo no aparece, deja un arreglo vacío o indica "No especificado en el documento". ` +
-        `Incluye extractoTexto con citas textuales breves y fieles del documento, hasta 12000 caracteres, para permitir preguntas de seguimiento después de recargar. ` +
+        `Incluye extractoTexto como transcripción fiel del contenido legible, hasta 60000 caracteres, conservando títulos, encabezados y separaciones. En PDF, agrega marcadores de página únicamente cuando el número sea visible y verificable; nunca inventes páginas. ` +
         `Si no puedes extraer texto con fiabilidad, devuelve extractoTexto como cadena vacía; no reconstruyas contenido ilegible.`;
 
       inputBlocks.push({ type: "text", text: analysisInstruction });
@@ -702,6 +703,7 @@ app.post(
       const interaction = await ai.interactions.create({
         model: "gemini-helium",
         input: inputBlocks,
+        tools: [{ type: "google_search" }],
         system_instruction:
           "Eres un abogado paraguayo senior especialista en auditoría contractual, revisión de expedientes judiciales y compliance normativo. Responde exclusivamente en español. No inventes normas, artículos ni datos que no surjan del documento; cuando cites una ley indica su estado clasificado y señala si requiere verificación en BACN/Gaceta Oficial/CSJ.\n\n" +
           buildLegalSafetyRulesBlock("concise"),
@@ -773,12 +775,13 @@ app.post(
         ? analysis.normasAplicables.slice(0, 6).join(" ")
         : "";
       const dynamic = await prepareDynamicLegalContext(
-        `${customPrompt} ${normasQuery}`.trim() || validation.safeName,
+        `${customPrompt} ${normasQuery} ${analysis?.resumenEjecutivo ?? ""}`.trim() || validation.safeName,
         {
           module: "documents_analyze",
           uid: req.authUser?.uid,
-          enableLiveProbe: false,
-          webSearchSupported: false,
+          enableLiveProbe: true,
+          webSearchSupported: true,
+          maxProbeSources: 3,
         }
       );
 
@@ -787,11 +790,9 @@ app.post(
         mimeType: validation.standardMime,
         sizeBytes: file.size,
         analysis,
-        extractedTextPreview: extractedText
-          ? extractedText.slice(0, 12000)
-          : typeof analysis.extractoTexto === "string"
-            ? analysis.extractoTexto.slice(0, 12000)
-            : "",
+        extractedTextPreview: (extractedText || (typeof analysis.extractoTexto === "string" ? analysis.extractoTexto : "")).slice(0, 12000),
+        documentText: (extractedText || (typeof analysis.extractoTexto === "string" ? analysis.extractoTexto : "")).slice(0, 60000),
+        extractionStatus: (extractedText || (typeof analysis.extractoTexto === "string" && analysis.extractoTexto.trim())) ? "complete" : "unavailable",
         legalTrace: dynamic.legalTrace,
       });
     } catch (err: any) {
@@ -808,6 +809,33 @@ app.post(
   }
 );
 
+// Build a bounded, per-document semantic index. No global document corpus is created.
+app.post("/api/documents/index", requireAuth, heavyAiLimiter, async (req, res) => {
+  const parsed = z.object({
+    text: z.string().trim().min(1).max(60000),
+    fileName: z.string().trim().min(1).max(255).optional(),
+    mimeType: z.string().trim().max(160).optional(),
+  }).safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: "El texto documental para indexar no es válido.", code: "DOCUMENT_INDEX_INVALID" });
+    return;
+  }
+  try {
+    const chunks = await buildDocumentIndex(parsed.data.text);
+    res.json({
+      chunks,
+      chunkCount: chunks.length,
+      indexedAt: new Date().toISOString(),
+      strategy: "per_document_semantic_chunks",
+      maxChunks: 30,
+      maxCharacters: 60000,
+    });
+  } catch (err) {
+    const formatted = formatGeminiError(err);
+    res.status(formatted.status).json({ error: formatted.message, code: formatted.code });
+  }
+});
+
 // Follow-up grounded question about an uploaded document (strict file & type validation)
 app.post(
   "/api/documents/ask",
@@ -820,6 +848,27 @@ app.post(
       typeof req.body?.question === "string" ? req.body.question.trim().slice(0, 2000) : "";
     const contextText =
       typeof req.body?.contextText === "string" ? req.body.contextText.trim().slice(0, 30000) : "";
+    let documentChunks: IndexedDocumentChunk[] = [];
+    if (typeof req.body?.documentChunks === "string" && req.body.documentChunks.length <= 520000) {
+      try {
+        const rawChunks = JSON.parse(req.body.documentChunks);
+        if (Array.isArray(rawChunks)) {
+          documentChunks = rawChunks.slice(0, 30).filter((item: any) =>
+            item && typeof item.text === "string" && item.text.length > 0 && item.text.length <= 6000 &&
+            typeof item.location === "string" && Array.isArray(item.embedding) && item.embedding.length === 256 &&
+            item.embedding.every((value: unknown) => typeof value === "number" && Number.isFinite(value))
+          ).map((item: any, index: number) => ({
+            id: typeof item.id === "string" ? item.id.slice(0, 80) : "chunk-" + index,
+            chunkIndex: Number.isInteger(item.chunkIndex) ? item.chunkIndex : index,
+            text: item.text,
+            location: item.location.slice(0, 160),
+            embedding: item.embedding,
+          }));
+        }
+      } catch {
+        documentChunks = [];
+      }
+    }
 
     if (!question) {
       res.status(400).json({ error: "Escribe una pregunta sobre el documento." });
@@ -828,7 +877,18 @@ app.post(
 
     try {
       const inputBlocks: any[] = [];
-      if (file) {
+      if (documentChunks.length > 0) {
+        const rankedChunks = await retrieveDocumentContext(question, documentChunks, 8);
+        if (rankedChunks.length === 0) {
+          res.status(422).json({ error: "No se pudieron recuperar fragmentos válidos del expediente.", code: "DOCUMENT_RETRIEVAL_EMPTY" });
+          return;
+        }
+        inputBlocks.push({
+          type: "text",
+          text: "FRAGMENTOS RECUPERADOS DEL DOCUMENTO (RAG SEMÁNTICO; respeta las referencias de ubicación):\\n\\n" +
+            rankedChunks.map((chunk) => `[Fragmento ${chunk.chunkIndex + 1}; ${chunk.location}; relevancia ${chunk.score.toFixed(3)}]\\n${chunk.text}`).join("\\n\\n"),
+        });
+      } else if (file) {
         const validation = validateDocumentFile(file.originalname, file.mimetype, file.buffer);
         if (!validation.ok) {
           res.status(400).json({ error: validation.error, code: "INVALID_FILE" });
@@ -869,21 +929,30 @@ app.post(
       const dynamic = await prepareDynamicLegalContext(question, {
         module: "documents_ask",
         uid: req.authUser?.uid,
-        enableLiveProbe: false,
-        webSearchSupported: false,
+        enableLiveProbe: true,
+        webSearchSupported: true,
+        maxProbeSources: 4,
       });
       const interaction = await ai.interactions.create({
         model: "gemini-helium",
-        input: inputBlocks,
+        input: inputBlocks.concat([{
+          type: "text",
+          text: "Consulta y contrasta en Google Search las normas, resoluciones y jurisprudencia necesarias para la acción solicitada. Prioriza fuentes oficiales paraguayas. Separa hechos del expediente, derecho verificado, inferencias y acciones posibles. No afirmes que una actuación fue presentada, enviada o ejecutada. Indica la fuente y ubicación de cada fragmento documental utilizado.",
+        }]),
+        tools: [{ type: "google_search" }],
         system_instruction:
-          "Eres un analista jurídico paraguayo. Responde en español claro citando cláusulas, párrafos o páginas cuando estén visibles.\n\n" +
+          "Eres un analista jurídico paraguayo. Responde en español claro citando cláusulas, párrafos o páginas cuando estén visibles. Distingue el contenido del expediente de la normativa externa. No inventes ubicación documental, artículos ni vigencia. Cuando propongas una acción, explica requisitos, plazo y órgano competente solo si puedes verificarlos en fuentes oficiales.\n\n" +
           buildLegalSafetyRulesBlock("concise") +
           "\n\n" +
           dynamic.promptContext,
         store: false,
       });
+      const sources = extractSources(interaction).map((source) => ({
+        ...source,
+        hierarchy: classifySourceHierarchy(source.url),
+      }));
 
-      res.json({ answer: extractFullOutputText(interaction), legalTrace: dynamic.legalTrace });
+      res.json({ answer: extractFullOutputText(interaction), legalTrace: dynamic.legalTrace, sources });
     } catch (err: any) {
       if (typeof err?.message === "string" && err.message.includes("comprimido")) {
         res.status(400).json({ error: err.message, code: "UNSAFE_ARCHIVE" });
