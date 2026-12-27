@@ -553,7 +553,7 @@ export function DocumentsView({
                   />
                   <span className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[#374151] border border-[#D1D5DB] rounded-md whitespace-nowrap shrink-0">
                     <Search className="w-3.5 h-3.5" />
-                    {activeDoc.chunkCount ? `RAG activo · ${activeDoc.chunkCount} fragmentos` : "RAG pendiente de indexación"}
+                    {activeDoc.chunkCount ? `RAG activo · ${activeDoc.chunkCount} fragmentos` : "Sin índice RAG · volver a cargar original"}
                   </span>
                 </div>
               </div>
