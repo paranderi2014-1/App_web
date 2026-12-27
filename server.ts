@@ -26,6 +26,7 @@ import {
   OFFICIAL_PARAGUAY_SOURCE_CATALOG,
 } from "./server/legalSources.ts";
 import { getLegalLibraryDocument, searchLegalLibrary } from "./server/legalLibrary.ts";
+import { registerDraftWorkflowRoutes } from "./server/draftWorkflow.ts";
 import { defaultLegalStore } from "./server/legalCache.ts";
 import { checkCatalogHealth } from "./server/legalConnectors.ts";
 import {
@@ -119,6 +120,8 @@ const researchLimiter = createRateLimiter({
   maxPerIp: 16,
   windowMs: 5 * 60 * 1000,
 });
+
+registerDraftWorkflowRoutes(app, requireAuth, standardAiLimiter, heavyAiLimiter);
 
 // In-memory upload handler (no disk path traversal risk, capped to 20 MB and 1 file)
 const upload = multer({
