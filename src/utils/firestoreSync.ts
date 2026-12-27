@@ -766,7 +766,7 @@ export async function saveDocumentChunks(
         chunkIndex: Math.max(0, Math.min(29, Number(chunk.chunkIndex) || 0)),
         text: clampStr(chunk.text, 6000),
         location: clampStr(chunk.location || "Ubicación no identificada", 160),
-        embedding: chunk.embedding.slice(0, 256).map((value) => Number(value)),
+        embedding: chunk.embedding.slice(0, 768).map((value) => Number(value)),
         createdAt: serverTimestamp(),
       });
     });
