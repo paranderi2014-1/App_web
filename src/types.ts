@@ -318,6 +318,8 @@ export interface DraftApproval {
   approvedAt: string;
   approvedByUid: string;
   approvedByEmail: string;
+  approvedByName: string;
+  professionalRegistration: string;
   declaration: string;
   versionNumber: number;
 }
