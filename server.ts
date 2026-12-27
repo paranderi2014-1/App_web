@@ -792,7 +792,7 @@ app.post(
         analysis,
         extractedTextPreview: (extractedText || (typeof analysis.extractoTexto === "string" ? analysis.extractoTexto : "")).slice(0, 12000),
         documentText: (extractedText || (typeof analysis.extractoTexto === "string" ? analysis.extractoTexto : "")).slice(0, 60000),
-        extractionStatus: (extractedText || (typeof analysis.extractoTexto === "string" && analysis.extractoTexto.trim())) ? "complete" : "unavailable",
+        extractionStatus: (extractedText || (typeof analysis.extractoTexto === "string" && analysis.extractoTexto.trim())) ? ((extractedText || analysis.extractoTexto).length >= 60000 ? "partial" : "complete") : "unavailable",
         legalTrace: dynamic.legalTrace,
       });
     } catch (err: any) {
@@ -885,8 +885,8 @@ app.post(
         }
         inputBlocks.push({
           type: "text",
-          text: "FRAGMENTOS RECUPERADOS DEL DOCUMENTO (RAG SEMÁNTICO; respeta las referencias de ubicación):\\n\\n" +
-            rankedChunks.map((chunk) => `[Fragmento ${chunk.chunkIndex + 1}; ${chunk.location}; relevancia ${chunk.score.toFixed(3)}]\\n${chunk.text}`).join("\\n\\n"),
+          text: "FRAGMENTOS RECUPERADOS DEL DOCUMENTO (RAG SEMÁNTICO; respeta las referencias de ubicación):\n\n" +
+            rankedChunks.map((chunk) => `[Fragmento ${chunk.chunkIndex + 1}; ${chunk.location}; relevancia ${chunk.score.toFixed(3)}]\n${chunk.text}`).join("\n\n"),
         });
       } else if (file) {
         const validation = validateDocumentFile(file.originalname, file.mimetype, file.buffer);
