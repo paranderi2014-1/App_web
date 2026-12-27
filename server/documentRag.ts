@@ -1,6 +1,6 @@
 import { ai, cosineSimilarity } from "./gemini.ts";
 
-export const DOCUMENT_EMBEDDING_DIMENSIONS = 256;
+export const DOCUMENT_EMBEDDING_DIMENSIONS = 768;
 const MAX_CHUNKS = 30;
 const CHUNK_SIZE = 5200;
 const CHUNK_OVERLAP = 450;
@@ -58,7 +58,7 @@ export async function buildDocumentIndex(rawText: string): Promise<IndexedDocume
   if (parts.length === 0) return [];
   const response = await ai.models.embedContent({
     model: "gemini-embedding-2",
-    contents: parts.map((part) => part.text),
+    contents: parts.map((part) => ({ parts: [{ text: `title: none | text: ${part.text}` }] })),
     config: { outputDimensionality: DOCUMENT_EMBEDDING_DIMENSIONS },
   });
   const embeddings = response.embeddings ?? [];
@@ -97,7 +97,7 @@ export async function retrieveDocumentContext(
   if (usable.length === 0) return [];
   const response = await ai.models.embedContent({
     model: "gemini-embedding-2",
-    contents: question.slice(0, 2000),
+    contents: `task: question answering | query: ${question.slice(0, 2000)}`,
     config: { outputDimensionality: DOCUMENT_EMBEDDING_DIMENSIONS },
   });
   const queryVector = Array.from(response.embeddings?.[0]?.values ?? []);
