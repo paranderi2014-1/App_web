@@ -746,31 +746,38 @@ export async function saveDocumentChunks(
   orgId?: string
 ): Promise<void> {
   const safeDocId = safeId(docId, "doc");
+  if (chunks.length > 30) {
+    throw new Error("El índice documental supera el máximo permitido de 30 fragmentos.");
+  }
   const path = `users/${uid}/documents/${safeDocId}/chunks`;
   const existing = await withRetry(() =>
     getDocs(query(collection(db, path), where("ownerId", "==", uid), limit(400)))
   );
-  for (let offset = 0; offset < existing.docs.length; offset += 450) {
-    const batch = writeBatch(db);
-    existing.docs.slice(offset, offset + 450).forEach((item) => batch.delete(item.ref));
-    await withRetry(() => batch.commit());
-  }
   const resolvedOrg = safeId(orgId || getDefaultOrgId(uid), "org");
-  for (let offset = 0; offset < chunks.length; offset += 400) {
-    const batch = writeBatch(db);
-    chunks.slice(offset, offset + 400).forEach((chunk) => {
-      const chunkId = safeId(chunk.id, "chunk");
-      batch.set(doc(db, path, chunkId), {
-        ownerId: uid,
-        orgId: resolvedOrg,
-        chunkIndex: Math.max(0, Math.min(29, Number(chunk.chunkIndex) || 0)),
-        text: clampStr(chunk.text, 6000),
-        location: clampStr(chunk.location || "Ubicación no identificada", 160),
-        embedding: chunk.embedding.slice(0, 768).map((value) => Number(value)),
-        createdAt: serverTimestamp(),
-      });
+  // Replace the index in one atomic Firestore batch so a failed write cannot
+  // leave the document without its previous semantic index.
+  const batch = writeBatch(db);
+  existing.docs.forEach((item) => batch.delete(item.ref));
+  chunks.forEach((chunk) => {
+    const chunkId = safeId(chunk.id, "chunk");
+    if (!Array.isArray(chunk.embedding) || chunk.embedding.length !== 768 ||
+        chunk.embedding.some((value) => !Number.isFinite(Number(value)))) {
+      throw new Error("El índice contiene un vector documental inválido.");
+    }
+    batch.set(doc(db, path, chunkId), {
+      ownerId: uid,
+      orgId: resolvedOrg,
+      chunkIndex: Math.max(0, Math.min(29, Number(chunk.chunkIndex) || 0)),
+      text: clampStr(chunk.text, 6000),
+      location: clampStr(chunk.location || "Ubicación no identificada", 160),
+      embedding: chunk.embedding.map((value) => Number(value)),
+      createdAt: serverTimestamp(),
     });
+  });
+  try {
     await withRetry(() => batch.commit());
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
   }
 }
 
