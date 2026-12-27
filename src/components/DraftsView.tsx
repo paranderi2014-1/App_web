@@ -395,6 +395,8 @@ export function DraftsView({
         updatedAt: new Date().toISOString(),
       };
       await onPersistDraft?.(updated);
+      const savedHistory = await callWorkflowApi(`/api/drafts/${encodeURIComponent(activeDraft.id)}/workflow/history`);
+      updated.contentHash = String(savedHistory.contentHash || "");
       await callWorkflowApi(`/api/drafts/${encodeURIComponent(activeDraft.id)}/workflow/submit`, { versionNumber });
       const pending = { ...updated, reviewStatus: "pending_approval" as const };
       onChangeDrafts((prev) => prev.map((item) => item.id === pending.id ? pending : item));
@@ -815,7 +817,7 @@ export function DraftsView({
               <div className="flex flex-wrap gap-2">
                 <button type="button" onClick={() => void handleSubmitForApproval()} disabled={!editorText.trim() || activeStatus === "approved" || activeStatus === "pending_approval" || workflowBusy} className="px-3 py-1.5 text-xs border border-[#D1D5DB] bg-white rounded-md disabled:opacity-50">Remitir a aprobación</button>
                 <button type="button" onClick={() => void handleRequestChanges()} disabled={!actor?.uid || activeStatus !== "pending_approval" || reviewReason.trim().length < 10 || workflowBusy} className="px-3 py-1.5 text-xs border border-[#D1D5DB] bg-white rounded-md disabled:opacity-50">Solicitar modificaciones</button>
-                <button type="button" onClick={() => void handleRunAudit()} disabled={auditing || !activeDraft || editorText !== activeDraft.content} className="px-3 py-1.5 text-xs border border-[#D1D5DB] bg-white rounded-md disabled:opacity-50">{auditing ? "Auditando..." : "Auditar versión"}</button>
+                <button type="button" onClick={() => void handleRunAudit()} disabled={auditing || !activeDraft || !activeDraft.contentHash || editorText !== activeDraft.content} className="px-3 py-1.5 text-xs border border-[#D1D5DB] bg-white rounded-md disabled:opacity-50">{auditing ? "Auditando..." : "Auditar versión"}</button>
               </div>
               {activeStatus === "pending_approval" && (
                 <div className="space-y-2 border-t border-[#E5E7EB] pt-3">
