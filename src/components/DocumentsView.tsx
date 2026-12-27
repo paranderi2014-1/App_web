@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Edit2, ExternalLink, FileText, RefreshCw, Search, Send, Trash2, Upload } from "lucide-react";
-import type { CustomSemanticDoc, DocumentChunkRecord, DocumentQaEntry, LegalTrace, SavedDocumentRecord } from "../types.ts";
+import type { CitationSource, CustomSemanticDoc, DocumentChunkRecord, DocumentQaEntry, LegalTrace, SavedDocumentRecord } from "../types.ts";
 import { loadDocumentChunks, saveDocumentChunks, saveUserDocument } from "../utils/firestoreSync.ts";
 import { authenticatedFetch } from "../utils/api.ts";
 import { loadDocumentQa, saveDocumentQaEntry, uploadExpedienteFile } from "../utils/firestoreSync.ts";
@@ -56,6 +56,7 @@ export function DocumentsView({
   const [renamingId, setRenamingId] = useState("");
   const [renameValue, setRenameValue] = useState("");
   const [lastTrace, setLastTrace] = useState<LegalTrace | null>(null);
+  const [analysisSources, setAnalysisSources] = useState<CitationSource[]>([]);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const filteredDocs = useMemo(() => {
@@ -203,6 +204,7 @@ export function DocumentsView({
       onChangeDocs((prev) => [newRecord, ...prev]);
       setActiveDocId(newRecord.id);
       setLastTrace(data.legalTrace ?? null);
+      setAnalysisSources(Array.isArray(data.sources) ? data.sources.filter((source: any) => typeof source?.url === "string") : []);
       setPrompt("");
     } catch (err: any) {
       setError(err?.message || "No se pudo analizar el documento.");
@@ -342,6 +344,9 @@ export function DocumentsView({
       };
       setQaHistory((prev) => [...prev, entry]);
       if (data.legalTrace) setLastTrace(data.legalTrace);
+      if (Array.isArray(data.sources)) {
+        setAnalysisSources(data.sources.filter((source: any) => typeof source?.url === "string"));
+      }
       setQuestion("");
 
       if (uid) {
@@ -782,7 +787,25 @@ export function DocumentsView({
               </div>
 
               {lastTrace && (
-                <LegalTracePanel trace={lastTrace} title="Verificación normativa de las citas del expediente" />
+                <LegalTracePanel trace={lastTrace} title="Trazabilidad de investigación jurídica del expediente" />
+              )}
+              {analysisSources.length > 0 && (
+                <section className="border-t border-[#E5E7EB] pt-5 space-y-2">
+                  <h3 className="text-sm font-semibold text-[#111827]">Fuentes recuperadas durante el análisis</h3>
+                  <ul className="space-y-1 text-xs text-[#374151]">
+                    {analysisSources.map((source, index) => (
+                      <li key={`${source.url}-${index}`}>
+                        <a href={source.url} target="_blank" rel="noopener noreferrer" className="text-[#162B4D] underline">
+                          {source.title || source.url}
+                        </a>
+                        <span className="ml-2 text-[#6B7280]">
+                          {source.hierarchy === "primaria" ? "Fuente oficial primaria" : source.hierarchy === "secundaria" ? "Fuente secundaria" : "Jerarquía no clasificada"}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                  <p className="text-[11px] text-[#6B7280]">La recuperación de un enlace no equivale por sí sola a la confirmación de vigencia ni de integridad normativa.</p>
+                </section>
               )}
 
               {/* Grounded follow-up Q&A (now persisted to Firestore subcollection!) */}
