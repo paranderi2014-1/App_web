@@ -87,18 +87,29 @@ export function DocumentsView({
   const activeDoc = docs.find((d) => d.id === activeDocId) ?? null;
 
   useEffect(() => {
-    setCaseDraft(activeDoc?.caseMetadata ?? {
+    let cancelled = false;
+    const emptyMetadata: ExpedienteMetadata = {
       caseNumber: "", jurisdiction: "", court: "", district: "", clientName: "",
       opposingParty: "", clientRole: "", proceduralStage: "", status: "activo",
       openedAt: "", assignedTo: "", notes: "", tasks: [],
-    });
+    };
+    setCaseDraft(activeDoc?.caseMetadata ?? emptyMetadata);
+    if (uid && activeDoc?.caseMetadata?.caseNumber.trim()) {
+      void loadDocumentsByCaseNumber(uid, activeDoc.caseMetadata.caseNumber.trim())
+        .then((related) => {
+          const master = related.find((item) => item.mimeType === "application/x-lexia-case");
+          if (!cancelled && master?.caseMetadata) setCaseDraft(master.caseMetadata);
+        })
+        .catch(() => undefined);
+    }
     setTaskTitle("");
     setTaskDescription("");
     setTaskDueDate("");
     setTaskDateVerified(false);
     setTaskDateSource("");
     setTaskPriority("media");
-  }, [activeDocId]);
+    return () => { cancelled = true; };
+  }, [activeDocId, uid]);
 
   useEffect(() => {
     if (!activeDocId && docs.length > 0) setActiveDocId(docs[0].id);
@@ -302,7 +313,7 @@ export function DocumentsView({
     try {
       const formData = new FormData();
       formData.append("question", question.trim());
-      const caseNumber = activeDoc.caseMetadata?.caseNumber.trim() || "";
+      const caseNumber = caseDraft.caseNumber.trim() || activeDoc.caseMetadata?.caseNumber.trim() || "";
       const persistedCaseDocuments = caseNumber && uid
         ? await loadDocumentsByCaseNumber(uid, caseNumber)
         : [];
@@ -314,6 +325,8 @@ export function DocumentsView({
           )
         : [];
       const caseDocuments = [activeDoc, ...linkedDocuments];
+      const caseMaster = caseDocuments.find((item) => item.mimeType === "application/x-lexia-case");
+      const caseMetadataSource = caseMaster?.caseMetadata ?? activeDoc.caseMetadata ?? caseDraft;
       if (caseDocuments.length > 8) {
         throw new Error("Este flujo admite hasta 8 registros vinculados por consulta para mantener una recuperación documental acotada. Divide la consulta por grupos de documentos.");
       }
@@ -321,13 +334,13 @@ export function DocumentsView({
         item.mimeType !== "application/x-lexia-case"
       );
       const documentContext = [
-        `Expediente: ${activeDoc.caseMetadata?.caseNumber || "Número no registrado"}`,
-        `Fuero: ${activeDoc.caseMetadata?.jurisdiction || "No registrado"}`,
-        `Juzgado: ${activeDoc.caseMetadata?.court || "No registrado"}`,
-        `Circunscripción: ${activeDoc.caseMetadata?.district || "No registrada"}`,
-        `Cliente: ${activeDoc.caseMetadata?.clientName || "No registrado"}`,
-        `Contraparte: ${activeDoc.caseMetadata?.opposingParty || "No registrada"}`,
-        `Etapa procesal: ${activeDoc.caseMetadata?.proceduralStage || "No registrada"}`,
+        `Expediente: ${caseMetadataSource.caseNumber || "Número no registrado"}`,
+        `Fuero: ${caseMetadataSource.jurisdiction || "No registrado"}`,
+        `Juzgado: ${caseMetadataSource.court || "No registrado"}`,
+        `Circunscripción: ${caseMetadataSource.district || "No registrada"}`,
+        `Cliente: ${caseMetadataSource.clientName || "No registrado"}`,
+        `Contraparte: ${caseMetadataSource.opposingParty || "No registrada"}`,
+        `Etapa procesal: ${caseMetadataSource.proceduralStage || "No registrada"}`,
         ...caseDocuments.map((item, index) => [
           `DOCUMENTO ${index + 1}: ${item.fileName}`,
           `Tipo: ${item.analysis.tipoDocumento}`,
@@ -494,11 +507,18 @@ export function DocumentsView({
     setCaseSaving(true);
     setError("");
     try {
-      const updatedDoc: SavedDocumentRecord = { ...activeDoc, caseMetadata: caseDraft };
+      const related = uid && caseDraft.caseNumber.trim()
+        ? await loadDocumentsByCaseNumber(uid, caseDraft.caseNumber.trim()).catch(() => [])
+        : [];
+      const masterRecord = related.find((item) => item.mimeType === "application/x-lexia-case");
+      const targetRecord = masterRecord ?? activeDoc;
+      const updatedDoc: SavedDocumentRecord = { ...targetRecord, caseMetadata: caseDraft };
       if (onPersistDoc) await onPersistDoc(updatedDoc);
       else if (uid) await saveUserDocument(uid, updatedDoc, orgId);
-      onChangeDocs((prev) => prev.map((item) => item.id === updatedDoc.id ? updatedDoc : item));
-      setIndexedNotice("Datos del expediente guardados.");
+      onChangeDocs((prev) => prev.some((item) => item.id === updatedDoc.id)
+        ? prev.map((item) => item.id === updatedDoc.id ? updatedDoc : item)
+        : [updatedDoc, ...prev]);
+      setIndexedNotice("Datos del expediente guardados en el registro principal.");
       setTimeout(() => setIndexedNotice(""), 4000);
     } catch (err: any) {
       setError(err?.message || "No se pudieron guardar los datos del expediente.");
@@ -546,14 +566,14 @@ export function DocumentsView({
   const handlePrepareDraft = (doc: SavedDocumentRecord) => {
     const a = doc.analysis;
     const context = [
-      `EXPEDIENTE: ${doc.caseMetadata?.caseNumber || "Número no registrado"}`,
-      `Fuero: ${doc.caseMetadata?.jurisdiction || "No registrado"}`,
-      `Juzgado: ${doc.caseMetadata?.court || "No registrado"}`,
-      `Circunscripción: ${doc.caseMetadata?.district || "No registrada"}`,
-      `Cliente: ${doc.caseMetadata?.clientName || "No registrado"}`,
-      `Contraparte: ${doc.caseMetadata?.opposingParty || "No registrada"}`,
-      `Etapa procesal: ${doc.caseMetadata?.proceduralStage || "No registrada"}`,
-      `Actuaciones registradas: ${(doc.caseMetadata?.tasks ?? []).map((task) => `${task.title} [${task.status}] ${task.dueDate ? `Vence: ${task.dueDate}` : ""}`).join("; ")}`,
+      `EXPEDIENTE: ${caseDraft.caseNumber || "Número no registrado"}`,
+      `Fuero: ${caseDraft.jurisdiction || "No registrado"}`,
+      `Juzgado: ${caseDraft.court || "No registrado"}`,
+      `Circunscripción: ${caseDraft.district || "No registrada"}`,
+      `Cliente: ${caseDraft.clientName || "No registrado"}`,
+      `Contraparte: ${caseDraft.opposingParty || "No registrada"}`,
+      `Etapa procesal: ${caseDraft.proceduralStage || "No registrada"}`,
+      `Actuaciones registradas: ${(caseDraft.tasks ?? []).map((task) => `${task.title} [${task.status}] ${task.dueDate ? `Vence: ${task.dueDate}` : ""}`).join("; ")}`,
       `DOCUMENTO BASE: ${doc.fileName}`,
       `Título: ${a.titulo}`,
       `Tipo: ${a.tipoDocumento}`,
