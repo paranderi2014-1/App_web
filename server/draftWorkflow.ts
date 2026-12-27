@@ -136,6 +136,8 @@ export function registerDraftWorkflowRoutes(
 
         const currentVersion = Number(existing?.versionNumber || 0);
         const currentHash = String(existing?.contentHash || "");
+        const actualExistingHash = existing ? hashContent(JSON.stringify({ title: existing.title, docType: existing.docType, city: existing.city, content: existing.content })) : "";
+        const tamperedExisting = Boolean(existing && currentHash && actualExistingHash !== currentHash);
         const contentChanged = !existing || (currentHash ? currentHash !== contentHash : String(existing.content || "") !== input.content || String(existing.title || "") !== input.title || String(existing.docType || "") !== input.docType || String(existing.city || "") !== input.city);
         if (contentChanged && existing && input.versionNumber <= currentVersion) {
           throw Object.assign(new Error("El contenido cambió, pero el número de versión no avanzó. Guarda una nueva versión."), { status: 409, code: "VERSION_INCREMENT_REQUIRED" });
@@ -211,8 +213,10 @@ export function registerDraftWorkflowRoutes(
         tx.set(ref, parent, { merge: true });
 
         tx.create(auditRef, {
-          action: contentChanged ? (existing ? "draft.version_created" : "draft.created") : "draft.saved",
-          details: contentChanged ? input.changeSummary : "Se guardaron metadatos sin alterar el contenido de la versión.",
+          action: tamperedExisting ? "draft.integrity_recovery_version_created" : contentChanged ? (existing ? "draft.version_created" : "draft.created") : "draft.saved",
+          details: tamperedExisting ? "Se detectó una alteración directa fuera del flujo. Se guardó una nueva versión íntegra; el contenido previo no se considera versión autenticada." : contentChanged ? input.changeSummary : "Se guardaron metadatos sin alterar el contenido de la versión.",
+          integrityRecovery: tamperedExisting,
+          ...(tamperedExisting ? { previousStoredHash: currentHash } : {}),
           versionNumber: input.versionNumber,
           contentHash,
           actorUid: actor.uid,
