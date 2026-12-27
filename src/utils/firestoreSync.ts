@@ -632,6 +632,20 @@ export async function loadMoreDocuments(
   };
 }
 
+export async function loadDocumentsByCaseNumber(uid: string, caseNumber: string): Promise<SavedDocumentRecord[]> {
+  const normalized = caseNumber.trim();
+  if (!normalized) return [];
+  const q = query(
+    collection(db, `users/${uid}/documents`),
+    where("ownerId", "==", uid),
+    where("caseMetadata.caseNumber", "==", normalized),
+    orderBy("updatedAt", "desc"),
+    limit(8)
+  );
+  const snap = await withRetry(() => getDocs(q));
+  return snap.docs.map(mapDocRecord);
+}
+
 export async function loadAllDocumentIds(uid: string): Promise<Set<string>> {
   const q = query(collection(db, `users/${uid}/documents`), where("ownerId", "==", uid), limit(500));
   const snap = await withRetry(() => getDocs(q));
