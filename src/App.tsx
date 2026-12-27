@@ -1149,6 +1149,7 @@ export default function App() {
                 docs={docs}
                 onChangeDocs={setDocs}
                 onIndexDocument={handleIndexDocument}
+                onSendToDraft={handleSendToDraft}
                 uid={user?.uid}
                 orgId={resolvedOrg}
                 isAuthenticated={Boolean(user)}
