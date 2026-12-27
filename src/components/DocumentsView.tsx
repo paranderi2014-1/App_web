@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Edit2, ExternalLink, FileText, Search, Send, Trash2, Upload } from "lucide-react";
-import type { CustomSemanticDoc, DocumentQaEntry, LegalTrace, SavedDocumentRecord } from "../types.ts";
+import type { CustomSemanticDoc, DocumentChunkRecord, DocumentQaEntry, LegalTrace, SavedDocumentRecord } from "../types.ts";
 import { loadDocumentChunks, saveDocumentChunks } from "../utils/firestoreSync.ts";
 import { authenticatedFetch } from "../utils/api.ts";
 import { loadDocumentQa, saveDocumentQaEntry, uploadExpedienteFile } from "../utils/firestoreSync.ts";
@@ -14,7 +14,7 @@ interface DocumentsViewProps {
   docs: SavedDocumentRecord[];
   onChangeDocs: (docs: SavedDocumentRecord[] | ((prev: SavedDocumentRecord[]) => SavedDocumentRecord[])) => void;
   onIndexDocument: (item: CustomSemanticDoc) => void;
-  onPersistDoc?: (doc: SavedDocumentRecord) => void;
+  onPersistDoc?: (doc: SavedDocumentRecord) => Promise<void> | void;
   onDeleteDoc?: (docId: string, storagePath?: string) => void;
   onRenameDoc?: (docId: string, titulo: string) => void;
   onLoadMore?: () => void;
@@ -121,6 +121,7 @@ export function DocumentsView({
       let downloadURL: string | undefined;
       let chunkCount = 0;
       let indexedAt: string | undefined;
+      let pendingChunks: DocumentChunkRecord[] = [];
       const documentText = String(data.documentText || data.extractedTextPreview || "").slice(0, 60000);
 
       // Upload original binary file to Firebase Storage (non-blocking fallback if Storage not yet enabled)
@@ -146,8 +147,8 @@ export function DocumentsView({
           });
           const indexData = await indexRes.json();
           if (!indexRes.ok) throw new Error(indexData.error || "No se pudo indexar el contenido documental.");
-          await saveDocumentChunks(uid, newId, indexData.chunks || [], orgId);
-          chunkCount = Number(indexData.chunkCount || 0);
+          pendingChunks = Array.isArray(indexData.chunks) ? indexData.chunks : [];
+          chunkCount = Number(indexData.chunkCount || pendingChunks.length);
           indexedAt = typeof indexData.indexedAt === "string" ? indexData.indexedAt : new Date().toISOString();
         } catch (indexError: any) {
           setIndexedNotice(indexError?.message || "El análisis se guardó, pero la indexación semántica quedó pendiente.");
@@ -169,13 +170,27 @@ export function DocumentsView({
         storagePath,
         downloadURL,
         orgId,
-        chunkCount,
-        indexedAt,
-        extractionStatus: data.extractionStatus === "complete" ? "complete" : "unavailable",
+        chunkCount: 0,
+        indexedAt: undefined,
+        extractionStatus: data.extractionStatus === "complete" ? "complete" : data.extractionStatus === "partial" ? "partial" : "unavailable",
       };
 
+      // Persist the parent record first; Firestore rules require it before child chunks.
+      await onPersistDoc?.(newRecord);
+      if (uid && pendingChunks.length > 0) {
+        try {
+          await saveDocumentChunks(uid, newId, pendingChunks, orgId);
+          newRecord.chunkCount = chunkCount;
+          newRecord.indexedAt = indexedAt;
+          await onPersistDoc?.(newRecord);
+        } catch (chunkError: any) {
+          newRecord.chunkCount = 0;
+          newRecord.indexedAt = undefined;
+          setIndexedNotice(chunkError?.message || "El documento se guardó, pero no se pudo persistir su índice RAG.");
+          setTimeout(() => setIndexedNotice(""), 7000);
+        }
+      }
       onChangeDocs((prev) => [newRecord, ...prev]);
-      onPersistDoc?.(newRecord);
       setActiveDocId(newRecord.id);
       setLastTrace(data.legalTrace ?? null);
       setPrompt("");
