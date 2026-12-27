@@ -426,7 +426,8 @@ export function DraftsView({
         professionalRegistration: approvalRegistration.trim(),
         declaration,
       });
-      const workflowState = await callWorkflowApi(`/api/drafts/${encodeURIComponent(activeDraft.id)}/workflow/history`);
+      let workflowState: any = {};
+      try { workflowState = await callWorkflowApi(`/api/drafts/${encodeURIComponent(activeDraft.id)}/workflow/history`); } catch { /* La decisión ya fue confirmada por el servidor; se usa el respaldo local. */ }
       const audit = makeAuditEvent("draft.approved", "Aprobación profesional declarada de la versión " + (activeDraft.versionNumber || 1) + ".");
       const updated: SavedDraft = {
         ...activeDraft,
