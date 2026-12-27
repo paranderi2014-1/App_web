@@ -88,6 +88,7 @@ import {
   loadMoreChats,
   loadMoreDocuments,
   loadMoreDrafts,
+  loadUserDraftVersions,
   loadUserOrganizations,
   logAuditEvent,
   renameUserChat,
@@ -731,6 +732,11 @@ export default function App() {
     []
   );
 
+  const handleLoadDraftVersions = useCallback(
+    (draftId: string) => user ? loadUserDraftVersions(user.uid, draftId) : Promise.resolve([]),
+    [user?.uid]
+  );
+
   // Lazy message loader for ChatView (eliminates N+1 initial reads)
   const handleLoadChatMessages = useCallback(
     async (threadId: string): Promise<ChatMessage[]> => {
@@ -1230,6 +1236,7 @@ export default function App() {
                 isAuthenticated={Boolean(user)}
                 onRequireSignIn={() => void handleSignIn()}
                 actor={user ? { uid: user.uid, email: user.email || "", emailVerified: user.emailVerified, displayName: user.displayName || "" } : undefined}
+                onLoadVersions={handleLoadDraftVersions}
                 onAuditEvent={user ? (action, details, draftId) => { void logAuditEvent(resolvedOrg, user, action, "draft", draftId, details); } : undefined}
                 hasMore={draftsHasMore}
                 onLoadMore={() => void handleLoadMoreDrafts()}
