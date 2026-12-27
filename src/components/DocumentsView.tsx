@@ -56,7 +56,9 @@ export function DocumentsView({
   const [renamingId, setRenamingId] = useState("");
   const [renameValue, setRenameValue] = useState("");
   const [lastTrace, setLastTrace] = useState<LegalTrace | null>(null);
+  const [traceDocId, setTraceDocId] = useState("");
   const [analysisSources, setAnalysisSources] = useState<CitationSource[]>([]);
+  const [sourcesDocId, setSourcesDocId] = useState("");
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const filteredDocs = useMemo(() => {
@@ -204,7 +206,9 @@ export function DocumentsView({
       onChangeDocs((prev) => [newRecord, ...prev]);
       setActiveDocId(newRecord.id);
       setLastTrace(data.legalTrace ?? null);
+      setTraceDocId(newRecord.id);
       setAnalysisSources(Array.isArray(data.sources) ? data.sources.filter((source: any) => typeof source?.url === "string") : []);
+      setSourcesDocId(newRecord.id);
       setPrompt("");
     } catch (err: any) {
       setError(err?.message || "No se pudo analizar el documento.");
@@ -343,9 +347,13 @@ export function DocumentsView({
         createdAt: new Date().toISOString(),
       };
       setQaHistory((prev) => [...prev, entry]);
-      if (data.legalTrace) setLastTrace(data.legalTrace);
+      if (data.legalTrace) {
+        setLastTrace(data.legalTrace);
+        setTraceDocId(activeDoc.id);
+      }
       if (Array.isArray(data.sources)) {
         setAnalysisSources(data.sources.filter((source: any) => typeof source?.url === "string"));
+        setSourcesDocId(activeDoc.id);
       }
       setQuestion("");
 
@@ -789,7 +797,7 @@ export function DocumentsView({
               {lastTrace && (
                 <LegalTracePanel trace={lastTrace} title="Trazabilidad de investigación jurídica del expediente" />
               )}
-              {analysisSources.length > 0 && (
+              {sourcesDocId === activeDoc.id && analysisSources.length > 0 && (
                 <section className="border-t border-[#E5E7EB] pt-5 space-y-2">
                   <h3 className="text-sm font-semibold text-[#111827]">Fuentes recuperadas durante el análisis</h3>
                   <ul className="space-y-1 text-xs text-[#374151]">
