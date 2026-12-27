@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Edit2, ExternalLink, FileText, Search, Send, Trash2, Upload } from "lucide-react";
 import type { CustomSemanticDoc, DocumentQaEntry, LegalTrace, SavedDocumentRecord } from "../types.ts";
+import { loadDocumentChunks, saveDocumentChunks } from "../utils/firestoreSync.ts";
 import { authenticatedFetch } from "../utils/api.ts";
 import { loadDocumentQa, saveDocumentQaEntry, uploadExpedienteFile } from "../utils/firestoreSync.ts";
 import { formatBytes, formatShortDate } from "../utils/storage.ts";
@@ -118,6 +119,9 @@ export function DocumentsView({
       const newId = `doc-${Date.now()}`;
       let storagePath: string | undefined;
       let downloadURL: string | undefined;
+      let chunkCount = 0;
+      let indexedAt: string | undefined;
+      const documentText = String(data.documentText || data.extractedTextPreview || "").slice(0, 60000);
 
       // Upload original binary file to Firebase Storage (non-blocking fallback if Storage not yet enabled)
       if (uid) {
@@ -133,6 +137,27 @@ export function DocumentsView({
         }
       }
 
+      if (uid && documentText.trim()) {
+        try {
+          const indexRes = await authenticatedFetch("/api/documents/index", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ text: documentText, fileName: data.fileName, mimeType: data.mimeType }),
+          });
+          const indexData = await indexRes.json();
+          if (!indexRes.ok) throw new Error(indexData.error || "No se pudo indexar el contenido documental.");
+          await saveDocumentChunks(uid, newId, indexData.chunks || [], orgId);
+          chunkCount = Number(indexData.chunkCount || 0);
+          indexedAt = typeof indexData.indexedAt === "string" ? indexData.indexedAt : new Date().toISOString();
+        } catch (indexError: any) {
+          setIndexedNotice(indexError?.message || "El análisis se guardó, pero la indexación semántica quedó pendiente.");
+          setTimeout(() => setIndexedNotice(""), 7000);
+        }
+      } else {
+        setIndexedNotice("El documento fue analizado, pero no se obtuvo texto suficiente para indexarlo íntegramente.");
+        setTimeout(() => setIndexedNotice(""), 7000);
+      }
+
       const newRecord: SavedDocumentRecord = {
         id: newId,
         fileName: data.fileName,
@@ -144,6 +169,9 @@ export function DocumentsView({
         storagePath,
         downloadURL,
         orgId,
+        chunkCount,
+        indexedAt,
+        extractionStatus: data.extractionStatus === "complete" ? "complete" : "unavailable",
       };
 
       onChangeDocs((prev) => [newRecord, ...prev]);
@@ -172,7 +200,10 @@ export function DocumentsView({
     try {
       const formData = new FormData();
       formData.append("question", question.trim());
-      if (selectedFile && selectedFile.name === activeDoc.fileName) {
+      const documentChunks = uid ? await loadDocumentChunks(uid, activeDoc.id).catch(() => []) : [];
+      if (documentChunks.length > 0) {
+        formData.append("documentChunks", JSON.stringify(documentChunks));
+      } else if (selectedFile && selectedFile.name === activeDoc.fileName) {
         formData.append("file", selectedFile);
       } else {
         const fallbackContext =
@@ -479,14 +510,10 @@ export function DocumentsView({
                     subtitle={activeDoc.fileName}
                     content={buildReportExport(activeDoc)}
                   />
-                  <button
-                    type="button"
-                    onClick={() => handleSendToSemantic(activeDoc)}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[#162B4D] border border-[#D1D5DB] hover:bg-[#F3F4F6] rounded-md whitespace-nowrap shrink-0 cursor-pointer"
-                  >
+                  <span className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[#374151] border border-[#D1D5DB] rounded-md whitespace-nowrap shrink-0">
                     <Search className="w-3.5 h-3.5" />
-                    Indexar
-                  </button>
+                    {activeDoc.chunkCount ? `RAG activo · ${activeDoc.chunkCount} fragmentos` : "RAG pendiente de indexación"}
+                  </span>
                 </div>
               </div>
 
