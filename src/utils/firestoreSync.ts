@@ -1064,6 +1064,7 @@ export async function saveUserDraft(uid: string, draft: SavedDraft, orgId?: stri
       if (draft.approval) fields.approval = draft.approval;
       else if (snap.exists()) fields.approval = null;
       if (draft.legalTrace) fields.legalTrace = draft.legalTrace;
+      else if (snap.exists()) fields.legalTrace = null;
       if (draft.sources) fields.sources = draft.sources.slice(0, 10);
       if (draft.sourceWarning) fields.sourceWarning = clampStr(draft.sourceWarning, 1000);
       else if (snap.exists()) fields.sourceWarning = "";
