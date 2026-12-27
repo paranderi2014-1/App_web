@@ -495,7 +495,7 @@ app.post("/api/chat", requireAuth, standardAiLimiter, async (req, res) => {
         uid: authUser?.uid,
         enableLiveProbe: true,
         webSearchSupported,
-        maxProbeSources: 2,
+        maxProbeSources: 3,
       }),
     ]);
 
