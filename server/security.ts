@@ -506,15 +506,23 @@ export const DraftRequestSchema = z
     title: z.string().trim().max(200).optional().default(""),
     city: z.string().trim().min(1).max(120).optional().default("Asunción"),
     parties: z.string().max(12000).optional().default(""),
+    court: z.string().trim().max(300).optional().default(""),
+    caseNumber: z.string().trim().max(200).optional().default(""),
+    proceduralStage: z.string().trim().max(300).optional().default(""),
     facts: z.string().max(20000).optional().default(""),
+    pretension: z.string().max(12000).optional().default(""),
+    evidence: z.string().max(12000).optional().default(""),
+    legalArguments: z.string().max(12000).optional().default(""),
     terms: z.string().max(20000).optional().default(""),
+    specialInstructions: z.string().max(6000).optional().default(""),
     fastMode: z.boolean().optional().default(false),
   })
   .refine(
     (data) =>
       data.parties.trim().length > 0 ||
       data.facts.trim().length > 0 ||
-      data.terms.trim().length > 0,
+      data.terms.trim().length > 0 ||
+      data.pretension.trim().length > 0,
     { message: "Completa al menos los datos de las partes, hechos o cláusulas principales." }
   );
 
