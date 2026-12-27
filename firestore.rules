@@ -181,7 +181,7 @@ service cloud.firestore {
         && data.embedding is list
         && data.embedding.size() == 768
         && data.embedding[0] is number
-        && data.embedding[255] is number
+        && data.embedding[767] is number
         && data.createdAt is timestamp;
     }
 
