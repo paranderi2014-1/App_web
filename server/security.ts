@@ -478,6 +478,16 @@ export const ChatRequestSchema = z.object({
       "penal",
       "tributario",
       "administrativo",
+      "electoral",
+      "procesal",
+      "familia",
+      "cooperativo",
+      "consumidor",
+      "digital",
+      "educacion",
+      "contencioso",
+      "societario",
+      "propiedad_intelectual"
     ])
     .optional()
     .default("general"),
