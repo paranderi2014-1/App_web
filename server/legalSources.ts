@@ -129,13 +129,21 @@ export const OFFICIAL_PARAGUAY_SOURCE_CATALOG: readonly OfficialParaguaySourceIn
 const OFFICIAL_PARAGUAY_LEGAL_HOSTS = [
   "bacn.gov.py", "csj.gov.py", "pj.gov.py", "gacetaoficial.gov.py",
   "silpy.congreso.gov.py", "congreso.gov.py", "presidencia.gov.py",
-  "dnit.gov.py", "dncp.gov.py", "mtess.gov.py", "mic.gov.py", "mef.gov.py",
-  "bcp.gov.py", "mspbs.gov.py", "mre.gov.py", "ministeriopublico.gov.py",
-  "defensoriapublica.gov.py", "tsje.gov.py", "contraloria.gov.py", "set.gov.py",
-  "dnit.gov.py", "contrataciones.gov.py", "mtess.gov.py", "minna.gov.py",
-  "mujer.gov.py", "ministeriopublico.gov.py", "mdp.gov.py", "cm.gov.py",
-  "jem.gov.py", "mic.gov.py", "mef.gov.py",
-  "mitic.gov.py",
+  "dnit.gov.py", "dncp.gov.py", "contrataciones.gov.py", "mtess.gov.py",
+  "mic.gov.py", "mef.gov.py", "mitic.gov.py", "bcp.gov.py",
+  "mspbs.gov.py", "mre.gov.py", "ministeriopublico.gov.py",
+  "defensoriapublica.gov.py", "tsje.gov.py", "contraloria.gov.py",
+  "set.gov.py", "minna.gov.py", "mujer.gov.py", "mdp.gov.py",
+  "cm.gov.py", "jem.gov.py",
+];
+
+const PRIMARY_HOSTS = [
+  "bacn.gov.py", "gacetaoficial.gov.py", "csj.gov.py", "pj.gov.py",
+  "presidencia.gov.py", "dnit.gov.py", "dncp.gov.py", "contrataciones.gov.py",
+  "mtess.gov.py", "bcp.gov.py", "mef.gov.py", "tsje.gov.py",
+  "contraloria.gov.py", "ministeriopublico.gov.py", "defensoriapublica.gov.py",
+  "minna.gov.py", "mujer.gov.py", "mdp.gov.py", "cm.gov.py",
+  "jem.gov.py", "mic.gov.py", "mitic.gov.py", "mspbs.gov.py", "mre.gov.py",
 ];
 
 const PRIMARY_HOSTS = [
