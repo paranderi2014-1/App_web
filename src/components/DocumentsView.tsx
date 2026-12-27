@@ -302,22 +302,54 @@ export function DocumentsView({
     try {
       const formData = new FormData();
       formData.append("question", question.trim());
+      const caseNumber = activeDoc.caseMetadata?.caseNumber.trim().toLowerCase() || "";
+      const linkedDocuments = caseNumber
+        ? docs.filter((item) => item.id !== activeDoc.id && item.caseMetadata?.caseNumber.trim().toLowerCase() === caseNumber)
+        : [];
+      const caseDocuments = [activeDoc, ...linkedDocuments];
       const documentContext = [
-        `Documento: ${activeDoc.analysis.titulo || activeDoc.fileName}`,
-        `Archivo: ${activeDoc.fileName}`,
-        `Tipo: ${activeDoc.analysis.tipoDocumento}`,
-        `Resumen: ${activeDoc.analysis.resumenEjecutivo}`,
-        `Partes y organismos: ${activeDoc.analysis.partes.join("; ")}`,
-        `Fechas clave: ${activeDoc.analysis.fechasClave.map((item) => `${item.fecha}: ${item.descripcion}`).join("; ")}`,
-        `Montos y plazos: ${activeDoc.analysis.montosYPlazos.join("; ")}`,
-        `Normas mencionadas: ${activeDoc.analysis.normasAplicables.join("; ")}`,
-        `Riesgos detectados: ${activeDoc.analysis.riesgosDetectados.map((item) => `${item.nivel}: ${item.clausula} — ${item.detalle}`).join("; ")}`,
-        `Recomendaciones del análisis: ${activeDoc.analysis.recomendaciones.join("; ")}`,
-      ].join("\n").slice(0, 12000);
+        `Expediente: ${activeDoc.caseMetadata?.caseNumber || "Número no registrado"}`,
+        `Fuero: ${activeDoc.caseMetadata?.jurisdiction || "No registrado"}`,
+        `Juzgado: ${activeDoc.caseMetadata?.court || "No registrado"}`,
+        `Circunscripción: ${activeDoc.caseMetadata?.district || "No registrada"}`,
+        `Cliente: ${activeDoc.caseMetadata?.clientName || "No registrado"}`,
+        `Contraparte: ${activeDoc.caseMetadata?.opposingParty || "No registrada"}`,
+        `Etapa procesal: ${activeDoc.caseMetadata?.proceduralStage || "No registrada"}`,
+        ...caseDocuments.map((item, index) => [
+          `DOCUMENTO ${index + 1}: ${item.fileName}`,
+          `Tipo: ${item.analysis.tipoDocumento}`,
+          `Título: ${item.analysis.titulo}`,
+          `Resumen: ${item.analysis.resumenEjecutivo}`,
+          `Partes: ${item.analysis.partes.join("; ")}`,
+          `Fechas clave: ${item.analysis.fechasClave.map((date) => `${date.fecha}: ${date.descripcion}`).join("; ")}`,
+          `Montos y plazos: ${item.analysis.montosYPlazos.join("; ")}`,
+          `Normas mencionadas: ${item.analysis.normasAplicables.join("; ")}`,
+          `Riesgos: ${item.analysis.riesgosDetectados.map((risk) => `${risk.nivel}: ${risk.clausula} — ${risk.detalle}`).join("; ")}`,
+          `Recomendaciones: ${item.analysis.recomendaciones.join("; ")}`,
+        ].join("\n")),
+      ].join("\n\n").slice(0, 30000);
       formData.append("documentContext", documentContext);
-      const documentChunks = uid ? await loadDocumentChunks(uid, activeDoc.id).catch(() => []) : [];
-      if (activeDoc.chunkCount && documentChunks.length === 0) {
-        throw new Error("Este expediente figura con índice RAG, pero no se pudieron recuperar sus fragmentos. Reconstruye el índice antes de continuar para evitar una respuesta basada en contexto incompleto.");
+      let documentChunks: DocumentChunkRecord[] = [];
+      if (uid) {
+        const indexedDocuments = caseDocuments.filter((item) => Number(item.chunkCount || 0) > 0);
+        if (caseDocuments.length > 1 && indexedDocuments.length !== caseDocuments.length) {
+          const missing = caseDocuments.filter((item) => !item.chunkCount).map((item) => item.fileName);
+          throw new Error(`Para consultar el expediente completo, primero indexa todos los documentos vinculados: ${missing.join(", ")}.`);
+        }
+        const chunkSets = await Promise.all(caseDocuments.map((item) =>
+          loadDocumentChunks(uid, item.id).catch(() => [])
+        ));
+        for (let index = 0; index < caseDocuments.length; index++) {
+          const sourceDoc = caseDocuments[index];
+          const chunks = chunkSets[index];
+          if (sourceDoc.chunkCount && chunks.length === 0) {
+            throw new Error(`No se pudieron recuperar los fragmentos de ${sourceDoc.fileName}. Reconstruye su índice antes de consultar el expediente.`);
+          }
+          documentChunks.push(...chunks.map((chunk) => ({
+            ...chunk,
+            location: `${sourceDoc.fileName} · ${chunk.location}`.slice(0, 160),
+          })));
+        }
       }
       if (documentChunks.length > 0) {
         formData.append("documentChunks", JSON.stringify(documentChunks));
@@ -1009,7 +1041,7 @@ export function DocumentsView({
               {/* Grounded follow-up Q&A (now persisted to Firestore subcollection!) */}
               <div className="border-t border-[#E5E7EB] pt-5 space-y-4">
                 <h3 className="text-sm font-semibold text-[#111827]">
-                  Preguntas sobre este documento ({qaHistory.length})
+                  Preguntas sobre este expediente ({qaHistory.length})
                 </h3>
                 {qaHistory.length > 0 && (
                   <div className="space-y-3">
