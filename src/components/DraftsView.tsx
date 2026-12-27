@@ -258,7 +258,7 @@ export function DraftsView({
     }
   };
 
-  const handleSaveEdits = () => {
+  const handleSaveEdits = async () => {
     if (!editorText.trim()) return;
     if (activeDraftId) {
       const existing = drafts.find((d) => d.id === activeDraftId);
@@ -294,7 +294,8 @@ export function DraftsView({
         auditTrail: [...(existing?.auditTrail || []), audit],
       };
       onChangeDrafts((prev) => prev.map((d) => (d.id === activeDraftId ? updatedDraft : d)));
-      onPersistDraft?.(updatedDraft);
+      await onPersistDraft?.(updatedDraft);
+      if (onLoadAuditTrail) setAuditHistory(await onLoadAuditTrail(updatedDraft.id));
       onAuditEvent?.(audit.action, audit.details, updatedDraft.id);
       setApprovalConfirmed(false);
     } else {
@@ -313,7 +314,8 @@ export function DraftsView({
       newDraft.versions = [makeVersion(newDraft, 1, "Versión inicial guardada.")];
       newDraft.auditTrail = [makeAuditEvent("draft.created", "Se creó un escrito manualmente.")];
       onChangeDrafts((prev) => [newDraft, ...prev]);
-      onPersistDraft?.(newDraft);
+      await onPersistDraft?.(newDraft);
+      if (onLoadAuditTrail) setAuditHistory(await onLoadAuditTrail(newDraft.id));
       setActiveDraftId(newDraft.id);
       onAuditEvent?.("draft.created", "Se creó un escrito manualmente.", newDraft.id);
     }
@@ -495,7 +497,7 @@ export function DraftsView({
     }
   };
 
-  const handleRestoreVersion = (version: DraftVersion) => {
+  const handleRestoreVersion = async (version: DraftVersion) => {
     if (!activeDraft) return;
     const nextNumber = (activeDraft.versionNumber || 0) + 1;
     const restored = { title: version.title, docType: version.docType, city: version.city, content: version.content };
@@ -505,7 +507,11 @@ export function DraftsView({
     setEditorText(restored.content);
     setLastTrace(null);
     setLastSources([]);
-    persistWorkflowChange(updated, audit.action, audit.details);
+    onChangeDrafts((prev) => prev.map((item) => item.id === updated.id ? updated : item));
+    setVersionHistory(updated.versions || []);
+    await onPersistDraft?.(updated);
+    if (onLoadAuditTrail) setAuditHistory(await onLoadAuditTrail(updated.id));
+    onAuditEvent?.(audit.action, audit.details, updated.id);
     setApprovalConfirmed(false);
   };
 
@@ -750,7 +756,7 @@ export function DraftsView({
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
-                onClick={handleSaveEdits}
+                onClick={() => void handleSaveEdits()}
                 disabled={!editorText.trim()}
                 className="px-3 py-1.5 text-xs font-medium text-[#162B4D] border border-[#D1D5DB] hover:bg-[#F3F4F6] disabled:opacity-50 rounded-md cursor-pointer"
               >
@@ -828,7 +834,7 @@ export function DraftsView({
                     {[...(versionHistory.length ? versionHistory : (activeDraft.versions || []))].slice().reverse().map((version) => (
                       <div key={version.id} className="flex items-center justify-between gap-3 border border-[#E5E7EB] bg-white rounded-md px-3 py-2">
                         <div className="min-w-0"><p className="text-xs font-medium">Versión {version.versionNumber} · {version.changeSummary}</p><p className="text-[10px] text-[#6B7280]">{formatShortDate(version.createdAt)} · {version.createdByEmail || "Autor no verificado"} · {version.provenance === "legacy_client_unverified" ? "Historial anterior no verificado" : "Registro del servidor"}</p></div>
-                        {version.versionNumber !== (activeDraft.versionNumber || 1) && <button type="button" onClick={() => handleRestoreVersion(version)} className="shrink-0 text-[11px] text-[#245B9E] underline">Restaurar</button>}
+                        {version.versionNumber !== (activeDraft.versionNumber || 1) && <button type="button" onClick={() => void handleRestoreVersion(version)} className="shrink-0 text-[11px] text-[#245B9E] underline">Restaurar</button>}
                       </div>
                     ))}
                   </div>
