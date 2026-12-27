@@ -308,6 +308,7 @@ export function DraftsView({
         approval: contentChanged ? undefined : existing?.approval,
         sourceWarning: contentChanged ? "Esta versión fue modificada manualmente; las fuentes de la generación original no acreditan la verificación de los cambios. Requiere nueva auditoría jurídica." : existing?.sourceWarning,
         latestAudit: contentChanged ? undefined : existing?.latestAudit,
+        reviewReason: contentChanged ? undefined : existing?.reviewReason,
         auditTrail: [...(existing?.auditTrail || []), audit],
       };
       onChangeDrafts((prev) => prev.map((d) => (d.id === activeDraftId ? updatedDraft : d)));
@@ -391,6 +392,7 @@ export function DraftsView({
         reviewStatus: "draft",
         approval: undefined,
         latestAudit: changed ? undefined : activeDraft.latestAudit,
+        reviewReason: changed ? undefined : activeDraft.reviewReason,
         sourceWarning: changed ? "Se modificó el texto al remitirlo a aprobación; la auditoría jurídica debe repetirse sobre esta versión." : activeDraft.sourceWarning,
         updatedAt: new Date().toISOString(),
       };
@@ -526,7 +528,7 @@ export function DraftsView({
     const nextNumber = (activeDraft.versionNumber || 0) + 1;
     const restored = { title: version.title, docType: version.docType, city: version.city, content: version.content };
     const audit = makeAuditEvent("draft.version_restored", "Se restauró la versión " + version.versionNumber + "; se creó la versión " + nextNumber + ".");
-    const updated: SavedDraft = { ...activeDraft, ...restored, versionNumber: nextNumber, versions: [...(versionHistory.length ? versionHistory : (activeDraft.versions || [])), makeVersion(restored, nextNumber, "Restauración de la versión " + version.versionNumber + ".")], reviewStatus: "draft", approval: undefined, latestAudit: undefined, sourceWarning: "Se restauró una versión histórica. Verificar nuevamente vigencia normativa y fuentes antes de aprobar.", auditTrail: [...(activeDraft.auditTrail || []), audit], updatedAt: new Date().toISOString() };
+    const updated: SavedDraft = { ...activeDraft, ...restored, versionNumber: nextNumber, versions: [...(versionHistory.length ? versionHistory : (activeDraft.versions || [])), makeVersion(restored, nextNumber, "Restauración de la versión " + version.versionNumber + ".")], reviewStatus: "draft", approval: undefined, latestAudit: undefined, reviewReason: undefined, sourceWarning: "Se restauró una versión histórica. Verificar nuevamente vigencia normativa y fuentes antes de aprobar.", auditTrail: [...(activeDraft.auditTrail || []), audit], updatedAt: new Date().toISOString() };
     setTitle(restored.title);
     setEditorText(restored.content);
     setLastTrace(null);
