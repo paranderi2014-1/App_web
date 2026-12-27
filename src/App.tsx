@@ -1229,6 +1229,8 @@ export default function App() {
                 onClearInitial={() => setPendingDraft(null)}
                 isAuthenticated={Boolean(user)}
                 onRequireSignIn={() => void handleSignIn()}
+                actor={user ? { uid: user.uid, email: user.email || "", emailVerified: user.emailVerified } : undefined}
+                onAuditEvent={user ? (action, details, draftId) => { void logAuditEvent(resolvedOrg, user, action, "draft", draftId, details); } : undefined}
                 hasMore={draftsHasMore}
                 onLoadMore={() => void handleLoadMoreDrafts()}
                 onPersistDraft={
