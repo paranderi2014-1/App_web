@@ -102,9 +102,9 @@ export function registerDraftWorkflowRoutes(
     }
 
     const input = parsed.data;
-    const contentHash = hashContent(input.content);
+    const contentHash = hashContent(JSON.stringify({ title: input.title, docType: input.docType, city: input.city, content: input.content }));
     const ref = draftPath(actor.uid, draftId);
-    const versionRef = ref.collection("versions").doc(String(input.versionNumber).padStart(6, "0"));
+    const versionRef = ref.collection("versions").doc("server-v" + String(input.versionNumber).padStart(6, "0"));
     const auditRef = ref.collection("workflowAudit").doc();
 
     try {
@@ -117,7 +117,7 @@ export function registerDraftWorkflowRoutes(
 
         const currentVersion = Number(existing?.versionNumber || 0);
         const currentHash = String(existing?.contentHash || "");
-        const contentChanged = !existing || currentHash !== contentHash;
+        const contentChanged = !existing || (currentHash ? currentHash !== contentHash : String(existing.content || "") !== input.content || String(existing.title || "") !== input.title || String(existing.docType || "") !== input.docType || String(existing.city || "") !== input.city);
         if (contentChanged && existing && input.versionNumber <= currentVersion) {
           throw Object.assign(new Error("El contenido cambió, pero el número de versión no avanzó. Guarda una nueva versión."), { status: 409, code: "VERSION_INCREMENT_REQUIRED" });
         }
@@ -200,7 +200,7 @@ export function registerDraftWorkflowRoutes(
         if (Number(snap.get("versionNumber")) !== versionNumber) {
           throw Object.assign(new Error("La versión cambió. Guarda y vuelve a remitir el escrito."), { status: 409, code: "DRAFT_VERSION_STALE" });
         }
-        const versionRef = ref.collection("versions").doc(String(versionNumber).padStart(6, "0"));
+        const versionRef = ref.collection("versions").doc("server-v" + String(versionNumber).padStart(6, "0"));
         const versionSnap = await tx.get(versionRef);
         if (!versionSnap.exists || versionSnap.get("contentHash") !== snap.get("contentHash")) {
           throw Object.assign(new Error("No existe una versión íntegra para remitir a aprobación."), { status: 409, code: "DRAFT_VERSION_MISSING" });
@@ -252,7 +252,7 @@ export function registerDraftWorkflowRoutes(
         if (snap.get("reviewStatus") !== "pending_approval" || Number(snap.get("submittedVersionNumber")) !== decision.versionNumber || Number(snap.get("versionNumber")) !== decision.versionNumber) {
           throw Object.assign(new Error("La versión remitida ya no está pendiente o fue modificada. Debe remitirse nuevamente."), { status: 409, code: "REVIEW_VERSION_MISMATCH" });
         }
-        const versionRef = ref.collection("versions").doc(String(decision.versionNumber).padStart(6, "0"));
+        const versionRef = ref.collection("versions").doc("server-v" + String(decision.versionNumber).padStart(6, "0"));
         const versionSnap = await tx.get(versionRef);
         if (!versionSnap.exists || versionSnap.get("contentHash") !== snap.get("contentHash")) {
           throw Object.assign(new Error("La versión a resolver no coincide con el historial íntegro."), { status: 409, code: "REVIEW_VERSION_INTEGRITY_ERROR" });
@@ -348,7 +348,7 @@ export function registerDraftWorkflowRoutes(
       const content = String(current?.content || "");
       if (!content.trim() || versionNumber < 1) { fail(res, 409, "DRAFT_NOT_READY_FOR_AUDIT", "Guarda una versión completa antes de solicitar la auditoría."); return; }
       const contentHash = String(current?.contentHash || hashContent(content));
-      const versionRef = ref.collection("versions").doc(String(versionNumber).padStart(6, "0"));
+      const versionRef = ref.collection("versions").doc("server-v" + String(versionNumber).padStart(6, "0"));
       const versionSnap = await versionRef.get();
       if (!versionSnap.exists || String(versionSnap.get("contentHash") || "") !== contentHash) { fail(res, 409, "DRAFT_AUDIT_VERSION_MISMATCH", "La versión que se auditará no coincide con el historial íntegro."); return; }
       const dynamic = await prepareDynamicLegalContext(
