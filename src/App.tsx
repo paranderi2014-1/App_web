@@ -761,6 +761,16 @@ export default function App() {
     },
     [user?.uid]
   );
+  const handleLoadDraftLegalAudits = useCallback(
+    async (draftId: string) => {
+      if (!user) return [];
+      const response = await authenticatedFetch("/api/drafts/" + encodeURIComponent(draftId) + "/workflow/history");
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "No se pudo recuperar el historial de auditorías jurídicas.");
+      return Array.isArray(data.legalAudits) ? data.legalAudits as NonNullable<SavedDraft["latestAudit"]>[] : [];
+    },
+    [user?.uid]
+  );
 
   // Lazy message loader for ChatView (eliminates N+1 initial reads)
   const handleLoadChatMessages = useCallback(
@@ -1263,6 +1273,7 @@ export default function App() {
                 actor={user ? { uid: user.uid, email: user.email || "", emailVerified: user.emailVerified, displayName: user.displayName || "" } : undefined}
                 onLoadVersions={handleLoadDraftVersions}
                 onLoadAuditTrail={handleLoadDraftAuditTrail}
+                onLoadLegalAudits={handleLoadDraftLegalAudits}
                 onAuditEvent={user ? (action, details, draftId) => { void logAuditEvent(resolvedOrg, user, action, "draft", draftId, details); } : undefined}
                 hasMore={draftsHasMore}
                 onLoadMore={() => void handleLoadMoreDrafts()}
