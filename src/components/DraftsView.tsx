@@ -177,6 +177,9 @@ export function DraftsView({
         content: data.draft,
         updatedAt: new Date().toISOString(),
         model: data.model,
+        legalTrace: data.legalTrace ?? undefined,
+        sources: Array.isArray(data.sources) ? data.sources.slice(0, 10) : [],
+        sourceWarning: typeof data.sourceWarning === "string" ? data.sourceWarning : "",
         versionNumber: 1,
         versions: [],
         reviewStatus: "draft",
@@ -486,6 +489,8 @@ const handleRequestChanges = () => {
                       setActiveDraftId(d.id);
                       setTitle(d.title);
                       setEditorText(d.content);
+                      setLastTrace(d.legalTrace ?? null);
+                      setLastSources(Array.isArray(d.sources) ? d.sources : []);
                       setApprovalConfirmed(false);
                       setPreviewMode("preview");
                     }}
@@ -599,6 +604,7 @@ const handleRequestChanges = () => {
                   {!actor?.emailVerified && <p className="text-[10px] text-[#6B7280]">La aprobación requiere una sesión autenticada con correo verificado.</p>}
                 </div>
               )}
+              {activeDraft.sourceWarning && <p className="text-[11px] text-[#8A4B08]">{activeDraft.sourceWarning}</p>}
               {activeDraft.approval && <p className="text-[11px] text-[#374151]">Aprobado por {activeDraft.approval.approvedByEmail || "usuario autenticado"} · {formatShortDate(activeDraft.approval.approvedAt)} · versión {activeDraft.approval.versionNumber}</p>}
               {(activeDraft.versions?.length || 0) > 0 && (
                 <details className="border-t border-[#E5E7EB] pt-3">
