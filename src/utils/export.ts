@@ -1,4 +1,4 @@
-import { Document, HeadingLevel, Packer, Paragraph, TextRun } from "docx";
+import { AlignmentType, Document, HeadingLevel, Packer, Paragraph, TextRun } from "docx";
 
 function safeFileSlug(title: string): string {
   return (
@@ -99,9 +99,9 @@ export async function exportToDocx(title: string, content: string, subtitle?: st
       const segments = line.split(/(\*\*[^*]+\*\*)/g).filter(Boolean);
       const runs = segments.map((seg) => {
         if (seg.startsWith("**") && seg.endsWith("**") && seg.length > 4) {
-          return new TextRun({ text: seg.slice(2, -2), bold: true, size: 22 });
+          return new TextRun({ text: seg.slice(2, -2), bold: true, size: 24, font: "Times New Roman" });
         }
-        return new TextRun({ text: seg, size: 22 });
+        return new TextRun({ text: seg, size: 24, font: "Times New Roman" });
       });
       paragraphs.push(new Paragraph({ children: runs, spacing: { after: 100 } }));
     }
@@ -124,7 +124,23 @@ export async function exportToDocx(title: string, content: string, subtitle?: st
   const doc = new Document({
     creator: "Lex IA Paraguay",
     title,
-    sections: [{ properties: {}, children: paragraphs }],
+    styles: {
+      default: {
+        document: {
+          run: { font: "Times New Roman", size: 24 },
+          paragraph: { alignment: AlignmentType.JUSTIFIED, spacing: { line: 360 } },
+        },
+      },
+    },
+    sections: [{
+      properties: {
+        page: {
+          size: { width: 11906, height: 16838 },
+          margin: { top: 1440, right: 1440, bottom: 1440, left: 1440 },
+        },
+      },
+      children: paragraphs,
+    }],
   });
 
   const blob = await Packer.toBlob(doc);
@@ -139,6 +155,10 @@ export function exportToPdfPrint(title: string, content: string, subtitle?: stri
   const existing = document.getElementById("lex-print-root");
   if (existing) existing.remove();
 
+  const printStyle = document.createElement("style");
+  printStyle.textContent = "@page { size: A4; margin: 2.54cm; } @media print { #lex-print-root { position: static !important; overflow: visible !important; padding: 0 !important; } }";
+  document.head.appendChild(printStyle);
+
   const root = document.createElement("div");
   root.id = "lex-print-root";
   root.style.position = "fixed";
@@ -148,7 +168,9 @@ export function exportToPdfPrint(title: string, content: string, subtitle?: stri
   root.style.padding = "36px";
   root.style.zIndex = "99999";
   root.style.overflow = "auto";
-  root.style.fontFamily = "Georgia, serif";
+  root.style.fontFamily = '"Times New Roman", Times, serif';
+  root.style.fontSize = "12pt";
+  root.style.textAlign = "justify";
 
   const h1 = document.createElement("h1");
   h1.textContent = title;
@@ -170,9 +192,10 @@ export function exportToPdfPrint(title: string, content: string, subtitle?: stri
   body.textContent = content;
   body.style.whiteSpace = "pre-wrap";
   body.style.wordBreak = "break-word";
-  body.style.fontFamily = "Georgia, serif";
-  body.style.fontSize = "13px";
-  body.style.lineHeight = "1.6";
+  body.style.fontFamily = '"Times New Roman", Times, serif';
+  body.style.textAlign = "justify";
+  body.style.fontSize = "12pt";
+  body.style.lineHeight = "1.5";
   root.appendChild(body);
 
   const footer = document.createElement("p");
@@ -186,6 +209,7 @@ export function exportToPdfPrint(title: string, content: string, subtitle?: stri
 
   const cleanup = () => {
     root.remove();
+    printStyle.remove();
     window.removeEventListener("afterprint", cleanup);
   };
   window.addEventListener("afterprint", cleanup);
