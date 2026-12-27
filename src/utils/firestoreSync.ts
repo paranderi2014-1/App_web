@@ -932,6 +932,9 @@ function mapDraftDoc(d: QueryDocumentSnapshot<DocumentData>): SavedDraft {
     reviewStatus: ["draft", "pending_approval", "approved", "changes_requested"].includes(data.reviewStatus) ? data.reviewStatus : "draft",
     approval: data.approval && typeof data.approval === "object" ? data.approval : undefined,
     auditTrail: Array.isArray(data.auditTrail) ? data.auditTrail.slice(-40) as DraftAuditEvent[] : [],
+    legalTrace: data.legalTrace && typeof data.legalTrace === "object" ? data.legalTrace : undefined,
+    sources: Array.isArray(data.sources) ? data.sources.slice(0, 10) : [],
+    sourceWarning: typeof data.sourceWarning === "string" ? data.sourceWarning : undefined,
   };
 }
 
@@ -1026,6 +1029,10 @@ export async function saveUserDraft(uid: string, draft: SavedDraft, orgId?: stri
     };
     if (draft.approval) fields.approval = draft.approval;
     else if (snap.exists()) fields.approval = null;
+    if (draft.legalTrace) fields.legalTrace = draft.legalTrace;
+    if (draft.sources) fields.sources = draft.sources.slice(0, 10);
+    if (draft.sourceWarning) fields.sourceWarning = clampStr(draft.sourceWarning, 1000);
+    else if (snap.exists()) fields.sourceWarning = "";
     if (draft.model) fields.model = clampStr(draft.model, 80);
 
     if (!snap.exists()) {
