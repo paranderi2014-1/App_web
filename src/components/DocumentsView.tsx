@@ -275,6 +275,9 @@ export function DocumentsView({
       ].join("\n").slice(0, 12000);
       formData.append("documentContext", documentContext);
       const documentChunks = uid ? await loadDocumentChunks(uid, activeDoc.id).catch(() => []) : [];
+      if (activeDoc.chunkCount && documentChunks.length === 0) {
+        throw new Error("Este expediente figura con índice RAG, pero no se pudieron recuperar sus fragmentos. Reconstruye el índice antes de continuar para evitar una respuesta basada en contexto incompleto.");
+      }
       if (documentChunks.length > 0) {
         formData.append("documentChunks", JSON.stringify(documentChunks));
       } else if (selectedFile && selectedFile.name === activeDoc.fileName) {
@@ -330,7 +333,12 @@ export function DocumentsView({
       setQuestion("");
 
       if (uid) {
-        void saveDocumentQaEntry(uid, activeDoc.id, entry, orgId).catch(() => undefined);
+        try {
+          await saveDocumentQaEntry(uid, activeDoc.id, entry, orgId);
+        } catch {
+          setIndexedNotice("La respuesta se generó, pero no se pudo guardar en el historial persistente de este expediente.");
+          setTimeout(() => setIndexedNotice(""), 7000);
+        }
       }
     } catch (err: any) {
       setError(err?.message || "Error al consultar el documento.");
