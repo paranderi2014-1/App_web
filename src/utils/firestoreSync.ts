@@ -929,12 +929,14 @@ function mapDraftDoc(d: QueryDocumentSnapshot<DocumentData>): SavedDraft {
     orgId: String(data.orgId || ""),
     versionNumber: Number(data.versionNumber || 0),
     versions: Array.isArray(data.versions) ? data.versions.slice(-8) as DraftVersion[] : [],
-    reviewStatus: ["draft", "pending_approval", "approved", "changes_requested"].includes(data.reviewStatus) ? data.reviewStatus : "draft",
+    reviewStatus: ["draft", "pending_approval", "approved", "changes_requested", "rejected"].includes(data.reviewStatus) ? data.reviewStatus : "draft",
     approval: data.approval && typeof data.approval === "object" ? data.approval : undefined,
     auditTrail: Array.isArray(data.auditTrail) ? data.auditTrail.slice(-40) as DraftAuditEvent[] : [],
     legalTrace: data.legalTrace && typeof data.legalTrace === "object" ? data.legalTrace : undefined,
     sources: Array.isArray(data.sources) ? data.sources.slice(0, 10) : [],
     sourceWarning: typeof data.sourceWarning === "string" ? data.sourceWarning : undefined,
+    reviewReason: typeof data.reviewReason === "string" ? data.reviewReason : undefined,
+    latestAudit: data.latestAudit && typeof data.latestAudit === "object" ? data.latestAudit as SavedDraft["latestAudit"] : undefined,
   };
 }
 
