@@ -188,7 +188,7 @@ export function CalculatorsView({
           : `Vence: ${deadlineResult?.dueDateLabel ?? ""}`,
       totalAmountPyg: tab === "laboral" ? Math.round(labor.netTotal) : undefined,
       dueDate: tab === "plazos" ? deadlineResult?.dueDateIso : undefined,
-      explanation: quickExplain || undefined,
+      explanation: tab === "plazos" ? buildSummaryText() : quickExplain || undefined,
       createdAt: new Date().toISOString(),
       orgId,
     };

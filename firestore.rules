@@ -160,7 +160,7 @@ service cloud.firestore {
         && isValidOptionalString(data, 'extractedTextPreview', 12000)
         && isValidOptionalString(data, 'storagePath', 400)
         && isValidOptionalString(data, 'downloadURL', 1000)
-        && isValidOptionalNumber(data, 'chunkCount', 0, 30)
+        && isValidOptionalNumber(data, 'chunkCount', 0, 60)
         && isValidOptionalString(data, 'indexedAt', 40)
         && isValidOptionalString(data, 'extractionStatus', 20)
         && (!('caseMetadata' in data) || isValidCaseMetadata(data.caseMetadata))
