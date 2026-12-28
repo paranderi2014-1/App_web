@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 type LegalArticle={number:string;text:string};
 type LegalDocument={id:string;kind:string;citation:string;title:string;officialSourceUrl:string;verificationStatus:string;versionStatus?:string;text?:string;articles?:LegalArticle[];amendedArticles?:string[];repealedArticles?:string[];relatedArticles?:string[];textQuality?:string;citationWarning?:string;[key:string]:unknown};
-type LegalLibraryData={coverageStatus:string;coverageNote:string;verificationPolicy:string;documents:LegalDocument[];amendments:LegalDocument[];cases:LegalDocument[]};
+type LegalLibraryData={coverageStatus:string;coverageNote:string;verificationPolicy:string;baseTextRole?:string;versionHandlingNote?:string;documents:LegalDocument[];amendments:LegalDocument[];cases:LegalDocument[]};
 const DATA_PATH=path.resolve(process.cwd(),"data/legal/paraguay-cpc-1337-1988.json");
 let cachedData:LegalLibraryData|null=null;
 function loadData():LegalLibraryData{
