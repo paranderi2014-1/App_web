@@ -169,6 +169,19 @@ export interface OfficialSourceCatalogItem {
   health: OfficialSourceHealthRecord | null;
 }
 
+export interface VerifiedJurisprudenceRecord {
+  chamber: string;
+  agreementAndSentence: string;
+  decisionDate: string;
+  caseNumber?: string;
+  ratio: string;
+  officialUrl: string;
+  verificationStatus: "verified_official" | "no_comprobada";
+  evidenceLevel: "full_html_text" | "unavailable";
+  checkedAt: string;
+  matchedIdentifiers: string[];
+}
+
 export interface CitationSource {
   url: string;
   title?: string;

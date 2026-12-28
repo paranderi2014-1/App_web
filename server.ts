@@ -29,6 +29,7 @@ import {
 import { getLegalLibraryDocument, searchLegalLibrary } from "./server/legalLibrary.ts";
 import { defaultLegalStore } from "./server/legalCache.ts";
 import { checkCatalogHealth } from "./server/legalConnectors.ts";
+import { verifyJurisprudenceRecord } from "./server/legalJurisprudence.ts";
 import { listLegalMonitorEvents, reviewLegalMonitorEvent, runLegalMonitor } from "./server/legalMonitor.ts";
 import {
   buildLegalSafetyRulesBlock,
@@ -421,6 +422,26 @@ app.post("/api/legal/sources/probe", requireAuth, researchLimiter, async (req, r
       error: "No se pudo completar la verificación de disponibilidad de portales oficiales.",
       code: "SOURCE_PROBE_FAILED",
     });
+  }
+});
+
+
+/** REM-25: ficha jurisprudencial; solo eleva a verificada si coincide con evidencia íntegra del portal CSJ. */
+app.post("/api/legal/jurisprudence/verify", requireAuth, researchLimiter, async (req, res) => {
+  const parsed = z.object({
+    chamber: z.string().trim().min(2).max(160),
+    agreementAndSentence: z.string().trim().min(2).max(100),
+    decisionDate: z.string().regex(/^\\d{4}-\\d{2}-\\d{2}$/),
+    caseNumber: z.string().trim().max(180).optional().default(""),
+    ratio: z.string().trim().min(20).max(5000),
+    officialUrl: z.string().url().max(1000),
+  }).strict().safeParse(req.body);
+  if (!parsed.success) { res.status(400).json({ error: parsed.error.issues[0]?.message || "Ficha jurisprudencial inválida.", code: "VALIDATION_ERROR" }); return; }
+  try {
+    const record = await verifyJurisprudenceRecord(parsed.data);
+    res.json({ record, notice: record.verificationStatus === "verified_official" ? "La ficha coincide con identificadores visibles en el portal oficial CSJ; cotejar el texto íntegro antes de citar la ratio." : "No se pudo verificar la ficha con evidencia oficial suficiente. No citar como precedente confirmado." });
+  } catch {
+    res.status(503).json({ error: "No se pudo consultar el portal oficial de jurisprudencia.", code: "JURISPRUDENCE_VERIFY_UNAVAILABLE" });
   }
 });
 
