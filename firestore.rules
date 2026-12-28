@@ -137,7 +137,7 @@ service cloud.firestore {
           'partes', 'montosYPlazos', 'normasAplicables',
           'recomendaciones', 'fechasClave', 'riesgosDetectados',
           'extractedTextPreview', 'storagePath', 'downloadURL',
-          'chunkCount', 'indexedAt', 'extractionStatus',
+          'chunkCount', 'indexedAt', 'extractionStatus', 'caseMetadata',
           'createdAt', 'updatedAt'
         ])
         && isValidId(data.ownerId)
@@ -163,8 +163,32 @@ service cloud.firestore {
         && isValidOptionalNumber(data, 'chunkCount', 0, 30)
         && isValidOptionalString(data, 'indexedAt', 40)
         && isValidOptionalString(data, 'extractionStatus', 20)
+        && (!('caseMetadata' in data) || isValidCaseMetadata(data.caseMetadata))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
+    }
+
+    function isValidCaseMetadata(metadata) {
+      return metadata is map
+        && metadata.keys().hasOnly([
+          'caseNumber', 'jurisdiction', 'court', 'district', 'clientName',
+          'opposingParty', 'clientRole', 'proceduralStage', 'status',
+          'openedAt', 'assignedTo', 'notes', 'tasks'
+        ])
+        && isValidString(metadata.caseNumber, 0, 120)
+        && isValidOptionalString(metadata, 'jurisdiction', 80)
+        && isValidOptionalString(metadata, 'court', 200)
+        && isValidOptionalString(metadata, 'district', 120)
+        && isValidOptionalString(metadata, 'clientName', 200)
+        && isValidOptionalString(metadata, 'opposingParty', 200)
+        && isValidOptionalString(metadata, 'clientRole', 80)
+        && isValidOptionalString(metadata, 'proceduralStage', 120)
+        && metadata.status in ['activo', 'suspendido', 'finalizado', 'archivado']
+        && isValidOptionalString(metadata, 'openedAt', 40)
+        && isValidOptionalString(metadata, 'assignedTo', 160)
+        && isValidOptionalString(metadata, 'notes', 4000)
+        && metadata.tasks is list
+        && metadata.tasks.size() <= 100;
     }
 
     function isValidDocumentChunk(data) {
@@ -434,7 +458,7 @@ service cloud.firestore {
           'partes', 'montosYPlazos', 'normasAplicables',
           'recomendaciones', 'fechasClave', 'riesgosDetectados',
           'extractedTextPreview', 'storagePath', 'downloadURL',
-          'chunkCount', 'indexedAt', 'extractionStatus', 'updatedAt'
+          'chunkCount', 'indexedAt', 'extractionStatus', 'caseMetadata', 'updatedAt'
         ]);
       allow delete: if isOwner(userId) && isValidId(documentId);
 
