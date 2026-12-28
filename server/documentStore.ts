@@ -74,7 +74,7 @@ export async function loadCaseChunks(
       const vector = valueVector(fields.embedding);
       const text = valueString(fields.text);
       const chunkIndex = valueNumber(fields.chunkIndex);
-      if (valueString(fields.ownerId) !== uid || !text || text.length > 6000 ||
+      if (valueString(fields.ownerId) !== uid || valueString(fields.orgId) !== expectedOrgId || !text || text.length > 6000 ||
           !Number.isInteger(chunkIndex) || chunkIndex < 0 || chunkIndex > 29 ||
           vector.length !== 768 || vector.some((value) => !Number.isFinite(value))) continue;
       chunks.push({

@@ -279,7 +279,7 @@ export function DocumentsView({
       const chunks = Array.isArray(data.chunks) ? data.chunks as DocumentChunkRecord[] : [];
       if (chunks.length === 0) throw new Error("El servidor no devolvió fragmentos documentales.");
       // Replace the previous index only after extraction and embedding have completed.
-      await saveDocumentChunks(uid, activeDoc.id, chunks, orgId);
+      await saveDocumentChunks(uid, activeDoc.id, chunks, activeDoc.orgId || orgId);
       const updatedDoc: SavedDocumentRecord = {
         ...activeDoc,
         extractedTextPreview: String(data.extractedTextPreview || activeDoc.extractedTextPreview || ""),
