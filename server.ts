@@ -20,6 +20,7 @@ import {
 } from "./server/gemini.ts";
 import { PARAGUAY_LEGAL_CORPUS } from "./server/legalCorpus.ts";
 import { buildDocumentIndex, retrieveDocumentContext, type IndexedDocumentChunk } from "./server/documentRag.ts";
+import { loadCaseChunks } from "./server/documentStore.ts";
 import {
   classifySourceHierarchy,
   isOfficialParaguayLegalSource,
@@ -39,6 +40,9 @@ import {
 import {
   requireAuth,
   verifyBearerToken,
+  extractBearerFromHeader,
+  getFirebaseProjectId,
+  getFirestoreDatabaseId,
   paidModelsEnabled,
   type AuthenticatedUser,
 } from "./server/auth.ts";
@@ -917,24 +921,31 @@ app.post(
       typeof req.body?.documentContext === "string" ? req.body.documentContext.trim().slice(0, 30000) : "";
     let documentChunks: IndexedDocumentChunk[] = [];
     let retrievedEvidence: Array<{ reference: string; chunkIndex: number; location: string; score: number; excerpt: string }> = [];
-    if (typeof req.body?.documentChunks === "string" && req.body.documentChunks.length <= 1900000) {
+    const rawDocumentIds = typeof req.body?.documentIds === "string" ? req.body.documentIds : "";
+    if (rawDocumentIds) {
+      let documentIds: unknown;
+      try { documentIds = JSON.parse(rawDocumentIds); } catch { documentIds = null; }
+      if (!Array.isArray(documentIds) || documentIds.length < 1 || documentIds.length > 8 ||
+          documentIds.some((id) => typeof id !== "string")) {
+        res.status(400).json({ error: "La lista de documentos del expediente no es válida.", code: "DOCUMENT_IDS_INVALID" });
+        return;
+      }
       try {
-        const rawChunks = JSON.parse(req.body.documentChunks);
-        if (Array.isArray(rawChunks)) {
-          documentChunks = rawChunks.slice(0, 240).filter((item: any) =>
-            item && typeof item.text === "string" && item.text.length > 0 && item.text.length <= 6000 &&
-            typeof item.location === "string" && Array.isArray(item.embedding) && item.embedding.length === 768 &&
-            item.embedding.every((value: unknown) => typeof value === "number" && Number.isFinite(value))
-          ).map((item: any, index: number) => ({
-            id: typeof item.id === "string" ? item.id.slice(0, 80) : "chunk-" + index,
-            chunkIndex: Number.isInteger(item.chunkIndex) ? item.chunkIndex : index,
-            text: item.text,
-            location: item.location.slice(0, 160),
-            embedding: item.embedding,
-          }));
+        const token = extractBearerFromHeader(req.headers.authorization);
+        const uid = req.authUser?.uid;
+        if (!token || !uid) {
+          res.status(401).json({ error: "Autenticación requerida para recuperar el expediente.", code: "AUTH_REQUIRED" });
+          return;
         }
-      } catch {
-        documentChunks = [];
+        documentChunks = await loadCaseChunks(
+          token, uid, documentIds as string[], getFirebaseProjectId(), getFirestoreDatabaseId()
+        );
+      } catch (err: any) {
+        res.status(Number(err?.status) || 503).json({
+          error: err?.message || "No se pudo recuperar el expediente desde Firestore.",
+          code: err?.code || "DOCUMENT_STORE_UNAVAILABLE",
+        });
+        return;
       }
     }
 

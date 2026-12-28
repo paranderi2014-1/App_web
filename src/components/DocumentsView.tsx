@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Edit2, ExternalLink, FileText, RefreshCw, Search, Send, Trash2, Upload } from "lucide-react";
 import type { CitationSource, CustomSemanticDoc, DocumentChunkRecord, DocumentQaEntry, ExpedienteMetadata, ExpedienteTask, LegalTrace, SavedDocumentRecord } from "../types.ts";
-import { loadDocumentChunks, saveDocumentChunks, saveUserDocument } from "../utils/firestoreSync.ts";
+import { saveDocumentChunks, saveUserDocument } from "../utils/firestoreSync.ts";
 import { authenticatedFetch } from "../utils/api.ts";
 import { loadDocumentQa, loadDocumentsByCaseNumber, saveDocumentQaEntry, uploadExpedienteFile } from "../utils/firestoreSync.ts";
 import { formatBytes, formatShortDate } from "../utils/storage.ts";
@@ -355,32 +355,18 @@ export function DocumentsView({
         ].join("\n")),
       ].join("\n\n").slice(0, 30000);
       formData.append("documentContext", documentContext);
-      let documentChunks: DocumentChunkRecord[] = [];
-      if (uid) {
+      const documentIds = documentBearingDocs.map((item) => item.id);
+      if (documentBearingDocs.length > 0) {
         const unindexed = documentBearingDocs.filter((item) => !item.chunkCount);
-        if (documentBearingDocs.length > 0 && unindexed.length > 0) {
+        if (unindexed.length > 0) {
           throw new Error(`Para consultar el expediente completo, primero indexa todos los documentos vinculados: ${unindexed.map((item) => item.fileName).join(", ")}.`);
         }
-        const chunkSets = await Promise.all(documentBearingDocs.map((item) =>
-          loadDocumentChunks(uid, item.id).catch(() => [])
-        ));
-        for (let index = 0; index < documentBearingDocs.length; index++) {
-          const sourceDoc = documentBearingDocs[index];
-          const chunks = chunkSets[index];
-          if (sourceDoc.chunkCount && chunks.length === 0) {
-            throw new Error(`No se pudieron recuperar los fragmentos de ${sourceDoc.fileName}. Reconstruye su índice antes de consultar el expediente.`);
-          }
-          documentChunks.push(...chunks.map((chunk) => ({
-            ...chunk,
-            location: `${sourceDoc.fileName} · ${chunk.location}`.slice(0, 160),
-          })));
-        }
       }
-      if (documentChunks.length === 0 && !selectedFile && !activeDoc.extractedTextPreview && !activeDoc.analysis.resumenEjecutivo.trim()) {
+      if (documentIds.length === 0 && !selectedFile && !activeDoc.extractedTextPreview && !activeDoc.analysis.resumenEjecutivo.trim()) {
         throw new Error("Este expediente todavía no contiene documentos analizables. Adjunta un archivo y asígnale el mismo número de expediente para consultarlo.");
       }
-      if (documentChunks.length > 0) {
-        formData.append("documentChunks", JSON.stringify(documentChunks));
+      if (documentIds.length > 0) {
+        formData.append("documentIds", JSON.stringify(documentIds));
       } else if (
         selectedFile &&
         selectedFile.name.replace(/[^a-zA-Z0-9._-]/g, "_").slice(0, 120) === activeDoc.fileName
