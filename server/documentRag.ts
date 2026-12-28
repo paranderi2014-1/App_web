@@ -1,8 +1,8 @@
 import { ai, cosineSimilarity } from "./gemini.ts";
 
 export const DOCUMENT_EMBEDDING_DIMENSIONS = 768;
-const MAX_CHUNKS = 30;
-const MAX_CASE_RETRIEVAL_CHUNKS = 240;
+const MAX_CHUNKS = 60;
+const MAX_CASE_RETRIEVAL_CHUNKS = 480;
 const CHUNK_SIZE = 5200;
 const CHUNK_OVERLAP = 450;
 
@@ -32,7 +32,7 @@ function inferLocation(text: string, index: number): string {
 }
 
 function splitIntoChunks(rawText: string): Array<{ text: string; location: string }> {
-  const text = rawText.replace(/\r\n?/g, "\n").replace(/[\t ]+\n/g, "\n").trim().slice(0, 60000);
+  const text = rawText.replace(/\r\n?/g, "\n").replace(/[\t ]+\n/g, "\n").trim().slice(0, 120000);
   if (!text) return [];
   const chunks: Array<{ text: string; location: string }> = [];
   let start = 0;

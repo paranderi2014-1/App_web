@@ -312,12 +312,12 @@ function buildRoleInstruction(role: string): string {
 
 async function extractTextFromOfficeFile(buffer: Buffer, ext: string): Promise<string> {
   if (ext === ".txt" || ext === ".csv") {
-    return buffer.toString("utf-8").slice(0, 60000);
+    return buffer.toString("utf-8").slice(0, 120000);
   }
   if (ext === ".docx") {
     await assertSafeZipArchive(buffer);
     const res = await mammoth.extractRawText({ buffer });
-    return (res.value || "").slice(0, 60000);
+    return (res.value || "").slice(0, 120000);
   }
   if (ext === ".xlsx") {
     return extractTextFromXlsxSafe(buffer);
@@ -356,7 +356,7 @@ async function extractTextFromOfficeFile(buffer: Buffer, ext: string): Promise<s
         if (totalLen >= 60000) break;
       }
     }
-    return slideTexts.join("\n\n").slice(0, 60000);
+    return slideTexts.join("\n\n").slice(0, 120000);
   }
   return "";
 }
@@ -758,7 +758,7 @@ app.post(
         `Analiza rigurosamente este documento bajo el derecho paraguayo.\n` +
         (customPrompt ? `Enfoque solicitado por el usuario: ${customPrompt}\n` : "") +
         `Extrae toda la información clave en el formato JSON solicitado. No inventes datos que no figuren en el documento; si un campo no aparece, deja un arreglo vacío o indica "No especificado en el documento". ` +
-        `Incluye extractoTexto como transcripción fiel del contenido legible, hasta 60000 caracteres, conservando títulos, encabezados y separaciones. En PDF, agrega marcadores de página únicamente cuando el número sea visible y verificable; nunca inventes páginas. ` +
+        `Incluye extractoTexto como transcripción fiel del contenido legible, hasta 120000 caracteres, conservando títulos, encabezados y separaciones. En PDF, agrega marcadores de página únicamente cuando el número sea visible y verificable; nunca inventes páginas. ` +
         `Para cada norma o resolución identificada, consulta Google Search y contrasta primero BACN, Gaceta Oficial, CSJ/Poder Judicial y el organismo público competente. Distingue el texto del expediente de la verificación jurídica externa; no uses blogs como autoridad. ` +
         `En recomendaciones, formula actuaciones concretas y ordenadas por prioridad, indicando objetivo, documento o evidencia necesaria y órgano destinatario cuando surjan del expediente o de fuente oficial. No inventes plazos: identifica su fuente y fecha de inicio; si faltan datos, marca "plazo pendiente de determinar". Detecta hechos controvertidos, contradicciones internas, documentos faltantes y riesgos de vencimiento dentro de los campos de riesgos y recomendaciones existentes. Separa obligaciones expresas, inferencias y sugerencias. ` +
         `Si no puedes extraer texto con fiabilidad, devuelve extractoTexto como cadena vacía; no reconstruyas contenido ilegible.`;
@@ -860,7 +860,7 @@ app.post(
         sizeBytes: file.size,
         analysis,
         extractedTextPreview: (extractedText || (typeof analysis.extractoTexto === "string" ? analysis.extractoTexto : "")).slice(0, 12000),
-        documentText: (extractedText || (typeof analysis.extractoTexto === "string" ? analysis.extractoTexto : "")).slice(0, 60000),
+        documentText: (extractedText || (typeof analysis.extractoTexto === "string" ? analysis.extractoTexto : "")).slice(0, 120000),
         extractionStatus: (extractedText || (typeof analysis.extractoTexto === "string" && analysis.extractoTexto.trim())) ? ((extractedText || analysis.extractoTexto).length >= 60000 ? "partial" : "complete") : "unavailable",
         legalTrace: dynamic.legalTrace,
         sources: analysisSources,
@@ -882,7 +882,7 @@ app.post(
 // Build a bounded, per-document semantic index. No global document corpus is created.
 app.post("/api/documents/index", requireAuth, heavyAiLimiter, async (req, res) => {
   const parsed = z.object({
-    text: z.string().trim().min(1).max(60000),
+    text: z.string().trim().min(1).max(120000),
     fileName: z.string().trim().min(1).max(255).optional(),
     mimeType: z.string().trim().max(160).optional(),
   }).safeParse(req.body);
@@ -897,8 +897,8 @@ app.post("/api/documents/index", requireAuth, heavyAiLimiter, async (req, res) =
       chunkCount: chunks.length,
       indexedAt: new Date().toISOString(),
       strategy: "per_document_semantic_chunks",
-      maxChunks: 30,
-      maxCharacters: 60000,
+      maxChunks: 60,
+      maxCharacters: 120000,
     });
   } catch (err) {
     const formatted = formatGeminiError(err);
@@ -930,11 +930,11 @@ app.post(
           model: "gemini-helium",
           input: [
             { type: "document", mime_type: "application/pdf", data: file.buffer.toString("base64") },
-            { type: "text", text: "Transcribe el contenido textual legible del PDF en su orden original. Conserva encabezados, numeración, artículos, cláusulas y saltos relevantes. Incluye marcadores [Página N] únicamente cuando el número de página sea visible. No resumas, no interpretes, no completes texto ilegible y no inventes contenido. Limita la salida a 60000 caracteres." },
+            { type: "text", text: "Transcribe el contenido textual legible del PDF en su orden original. Conserva encabezados, numeración, artículos, cláusulas y saltos relevantes. Incluye marcadores [Página N] únicamente cuando el número de página sea visible. No resumas, no interpretes, no completes texto ilegible y no inventes contenido. Limita la salida a 120000 caracteres." },
           ],
           store: false,
         });
-        extractedText = extractFullOutputText(extraction).slice(0, 60000);
+        extractedText = extractFullOutputText(extraction).slice(0, 120000);
       } else {
         extractedText = await extractTextFromOfficeFile(file.buffer, validation.ext);
       }

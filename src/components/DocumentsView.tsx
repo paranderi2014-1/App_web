@@ -172,7 +172,7 @@ export function DocumentsView({
       let chunkCount = 0;
       let indexedAt: string | undefined;
       let pendingChunks: DocumentChunkRecord[] = [];
-      const documentText = String(data.documentText || data.extractedTextPreview || "").slice(0, 60000);
+      const documentText = String(data.documentText || data.extractedTextPreview || "").slice(0, 120000);
 
       // Upload original binary file to Firebase Storage (non-blocking fallback if Storage not yet enabled)
       if (uid) {

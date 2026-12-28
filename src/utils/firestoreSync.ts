@@ -818,8 +818,8 @@ export async function saveDocumentChunks(
   orgId?: string
 ): Promise<void> {
   const safeDocId = safeId(docId, "doc");
-  if (chunks.length > 30) {
-    throw new Error("El índice documental supera el máximo permitido de 30 fragmentos.");
+  if (chunks.length > 60) {
+    throw new Error("El índice documental supera el máximo permitido de 60 fragmentos.");
   }
   const path = `users/${uid}/documents/${safeDocId}/chunks`;
   const existing = await withRetry(() =>
@@ -842,7 +842,7 @@ export async function saveDocumentChunks(
     batch.set(doc(db, path, chunkId), {
       ownerId: uid,
       orgId: resolvedOrg,
-      chunkIndex: Math.max(0, Math.min(29, Number(chunk.chunkIndex) || 0)),
+      chunkIndex: Math.max(0, Math.min(59, Number(chunk.chunkIndex) || 0)),
       text: clampStr(chunk.text, 6000),
       location: clampStr(chunk.location || "Ubicación no identificada", 160),
       embedding: chunk.embedding.map((value) => Number(value)),
@@ -863,7 +863,7 @@ export async function loadDocumentChunks(uid: string, docId: string): Promise<Do
     collection(db, path),
     where("ownerId", "==", uid),
     orderBy("chunkIndex", "asc"),
-    limit(30)
+    limit(60)
   );
   const snap = await withRetry(() => getDocs(q));
   return snap.docs.map((item) => {

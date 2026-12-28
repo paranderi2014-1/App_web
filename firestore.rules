@@ -199,7 +199,7 @@ service cloud.firestore {
         && isValidId(data.orgId)
         && data.chunkIndex is number
         && data.chunkIndex >= 0
-        && data.chunkIndex <= 29
+        && data.chunkIndex <= 59
         && isValidString(data.text, 1, 6000)
         && isValidString(data.location, 1, 160)
         && data.embedding is list
