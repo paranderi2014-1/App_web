@@ -88,10 +88,32 @@ export interface LegalMetadataStoreData {
   traces: LegalQueryTraceEntry[];
 }
 
+export interface LegalMetadataPersistence {
+  read(storePath: string): Partial<LegalMetadataStoreData> | null;
+  write(storePath: string, data: LegalMetadataStoreData): void;
+}
+
+export class JsonFileLegalMetadataPersistence implements LegalMetadataPersistence {
+  read(storePath: string): Partial<LegalMetadataStoreData> | null {
+    if (!fs.existsSync(storePath)) return null;
+    return JSON.parse(fs.readFileSync(storePath, "utf8")) as Partial<LegalMetadataStoreData>;
+  }
+
+  write(storePath: string, data: LegalMetadataStoreData): void {
+    const dir = path.dirname(storePath);
+    fs.mkdirSync(dir, { recursive: true });
+    const tmpPath = `${storePath}.${process.pid}.tmp`;
+    fs.writeFileSync(tmpPath, JSON.stringify(data, null, 2), "utf8");
+    fs.renameSync(tmpPath, storePath);
+  }
+}
+
 const MAX_CACHE_ENTRIES = 200;
 const MAX_METADATA_RECORDS = 200;
 const MAX_TRACE_ENTRIES = 300;
-const DEFAULT_STORE_PATH = path.resolve(process.cwd(), "data/legal/runtime/legal-metadata-store.json");
+const DEFAULT_STORE_PATH = path.resolve(
+  process.env.LEGAL_METADATA_STORE_PATH || path.join(process.cwd(), "data/legal/runtime/legal-metadata-store.json")
+);
 
 function sha256(value: string): string {
   return crypto.createHash("sha256").update(value, "utf8").digest("hex");
@@ -250,10 +272,15 @@ function buildSeedMetadata(): Record<string, NormMetadataRecord> {
 
 export class LegalMetadataStore {
   private readonly storePath: string;
+  private readonly persistence: LegalMetadataPersistence;
   private data: LegalMetadataStoreData | null = null;
 
-  constructor(storePath: string = DEFAULT_STORE_PATH) {
+  constructor(
+    storePath: string = DEFAULT_STORE_PATH,
+    persistence: LegalMetadataPersistence = new JsonFileLegalMetadataPersistence()
+  ) {
     this.storePath = path.resolve(storePath);
+    this.persistence = persistence;
   }
 
   private createEmpty(): LegalMetadataStoreData {
@@ -270,8 +297,8 @@ export class LegalMetadataStore {
   private load(): LegalMetadataStoreData {
     if (this.data) return this.data;
     try {
-      if (fs.existsSync(this.storePath)) {
-        const parsed = JSON.parse(fs.readFileSync(this.storePath, "utf8")) as Partial<LegalMetadataStoreData>;
+      const parsed = this.persistence.read(this.storePath);
+      if (parsed) {
         this.data = {
           schemaVersion: 1,
           updatedAt: typeof parsed.updatedAt === "string" ? parsed.updatedAt : new Date().toISOString(),
@@ -296,11 +323,7 @@ export class LegalMetadataStore {
     const data = this.load();
     data.updatedAt = new Date().toISOString();
     try {
-      const dir = path.dirname(this.storePath);
-      fs.mkdirSync(dir, { recursive: true });
-      const tmpPath = `${this.storePath}.${process.pid}.tmp`;
-      fs.writeFileSync(tmpPath, JSON.stringify(data, null, 2), "utf8");
-      fs.renameSync(tmpPath, this.storePath);
+      this.persistence.write(this.storePath, data);
     } catch {
       // Non-fatal in read-only runtimes: store remains valid in memory
     }
