@@ -85,6 +85,22 @@ app.use((_req, res, next) => {
   res.setHeader("X-Content-Type-Options", "nosniff");
   res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
   res.setHeader("Permissions-Policy", "camera=(), geolocation=(), microphone=(self)");
+  if (isProduction) {
+    res.setHeader(
+      "Content-Security-Policy-Report-Only",
+      [
+        "default-src 'self'",
+        "base-uri 'self'",
+        "object-src 'none'",
+        "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+        "font-src 'self' https://fonts.gstatic.com data:",
+        "img-src 'self' data: blob: https:",
+        "connect-src 'self' wss: https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://firestore.googleapis.com https://firebasestorage.googleapis.com https://firebaseinstallations.googleapis.com https://*.googleapis.com",
+        "frame-src 'self' https://accounts.google.com https://*.firebaseapp.com https://*.web.app",
+        "frame-ancestors 'self' https://aistudio.google.com https://*.googleusercontent.com",
+      ].join("; ")
+    );
+  }
   next();
 });
 
