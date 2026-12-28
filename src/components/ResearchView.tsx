@@ -570,7 +570,7 @@ export function ResearchView({
             {libraryDocument.officialSourceUrl&&<a href={libraryDocument.officialSourceUrl} target="_blank" rel="noopener noreferrer" className="text-xs text-[#162B4D] underline">Consultar fuente oficial original</a>}
           </article>}
         </div>
-      )}
+      ) : null}
 
       {tab === "demands" && <DemandAnalysisView isAuthenticated={isAuthenticated} onRequireSignIn={onRequireSignIn} />}
       {tab === "monitor" && <LegalMonitorView isAuthenticated={isAuthenticated} onRequireSignIn={onRequireSignIn} />}
