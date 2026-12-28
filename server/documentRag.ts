@@ -1,8 +1,11 @@
 import { ai, cosineSimilarity } from "./gemini.ts";
+import {
+  MAX_CHUNKS_PER_DOCUMENT,
+  MAX_DOCUMENT_CHARS,
+  MAX_RETRIEVAL_CANDIDATES,
+} from "../shared/documentLimits.ts";
 
 export const DOCUMENT_EMBEDDING_DIMENSIONS = 768;
-const MAX_CHUNKS = 60;
-const MAX_CASE_RETRIEVAL_CHUNKS = 480;
 const CHUNK_SIZE = 5200;
 const CHUNK_OVERLAP = 450;
 
@@ -32,11 +35,15 @@ function inferLocation(text: string, index: number): string {
 }
 
 function splitIntoChunks(rawText: string): Array<{ text: string; location: string }> {
-  const text = rawText.replace(/\r\n?/g, "\n").replace(/[\t ]+\n/g, "\n").trim().slice(0, 120000);
+  const text = rawText
+    .replace(/\r\n?/g, "\n")
+    .replace(/[\t ]+\n/g, "\n")
+    .trim()
+    .slice(0, MAX_DOCUMENT_CHARS);
   if (!text) return [];
   const chunks: Array<{ text: string; location: string }> = [];
   let start = 0;
-  while (start < text.length && chunks.length < MAX_CHUNKS) {
+  while (start < text.length && chunks.length < MAX_CHUNKS_PER_DOCUMENT) {
     let end = Math.min(start + CHUNK_SIZE, text.length);
     if (end < text.length) {
       const boundary = Math.max(
@@ -94,7 +101,7 @@ export async function retrieveDocumentContext(
       chunk.embedding.length === DOCUMENT_EMBEDDING_DIMENSIONS &&
       chunk.embedding.every(Number.isFinite)
     )
-    .slice(0, MAX_CASE_RETRIEVAL_CHUNKS);
+    .slice(0, MAX_RETRIEVAL_CANDIDATES);
   if (usable.length === 0) return [];
   const response = await ai.models.embedContent({
     model: "gemini-embedding-2",

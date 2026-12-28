@@ -1,3 +1,4 @@
+import { MAX_CHUNKS_PER_DOCUMENT } from "../../shared/documentLimits.ts";
 import {
   collection,
   deleteDoc,
@@ -689,7 +690,7 @@ export async function saveUserDocument(
         : {}),
       ...(record.storagePath ? { storagePath: clampStr(record.storagePath, 400) } : {}),
       ...(record.downloadURL ? { downloadURL: clampStr(record.downloadURL, 1000) } : {}),
-      ...(typeof record.chunkCount === "number" ? { chunkCount: Math.max(0, Math.min(30, record.chunkCount)) } : {}),
+      ...(typeof record.chunkCount === "number" ? { chunkCount: Math.max(0, Math.min(MAX_CHUNKS_PER_DOCUMENT, record.chunkCount)) } : {}),
       ...(record.indexedAt ? { indexedAt: record.indexedAt } : {}),
       ...(record.extractionStatus ? { extractionStatus: record.extractionStatus } : {}),
       ...(record.caseMetadata ? {
@@ -818,7 +819,7 @@ export async function saveDocumentChunks(
   orgId?: string
 ): Promise<void> {
   const safeDocId = safeId(docId, "doc");
-  if (chunks.length > 60) {
+  if (chunks.length > MAX_CHUNKS_PER_DOCUMENT) {
     throw new Error("El índice documental supera el máximo permitido de 60 fragmentos.");
   }
   const path = `users/${uid}/documents/${safeDocId}/chunks`;
@@ -842,7 +843,7 @@ export async function saveDocumentChunks(
     batch.set(doc(db, path, chunkId), {
       ownerId: uid,
       orgId: resolvedOrg,
-      chunkIndex: Math.max(0, Math.min(59, Number(chunk.chunkIndex) || 0)),
+      chunkIndex: Math.max(0, Math.min(MAX_CHUNKS_PER_DOCUMENT - 1, Number(chunk.chunkIndex) || 0)),
       text: clampStr(chunk.text, 6000),
       location: clampStr(chunk.location || "Ubicación no identificada", 160),
       embedding: chunk.embedding.map((value) => Number(value)),
@@ -863,7 +864,7 @@ export async function loadDocumentChunks(uid: string, docId: string): Promise<Do
     collection(db, path),
     where("ownerId", "==", uid),
     orderBy("chunkIndex", "asc"),
-    limit(60)
+    limit(MAX_CHUNKS_PER_DOCUMENT)
   );
   const snap = await withRetry(() => getDocs(q));
   return snap.docs.map((item) => {

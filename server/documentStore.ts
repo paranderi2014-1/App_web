@@ -1,4 +1,9 @@
 import type { IndexedDocumentChunk } from "./documentRag.ts";
+import {
+  MAX_CHUNKS_PER_DOCUMENT,
+  MAX_DOCUMENTS_PER_QUERY,
+  MAX_RETRIEVAL_CANDIDATES,
+} from "../shared/documentLimits.ts";
 
 type FirestoreValue = {
   stringValue?: string;
@@ -39,7 +44,7 @@ export async function loadCaseChunks(
   fetchImpl: typeof fetch = fetch
 ): Promise<IndexedDocumentChunk[]> {
   const ids = [...new Set(documentIds)];
-  if (!token || !uid || !projectId || ids.length < 1 || ids.length > 8 ||
+  if (!token || !uid || !projectId || ids.length < 1 || ids.length > MAX_DOCUMENTS_PER_QUERY ||
       ids.some((id) => !/^[a-zA-Z0-9_-]{1,128}$/.test(id))) {
     fail("La selección de documentos no es válida.", 400, "DOCUMENT_IDS_INVALID");
   }
@@ -49,6 +54,7 @@ export async function loadCaseChunks(
     const response = await fetchImpl(`${base}/users/${encodeURIComponent(uid)}/documents/${encodeURIComponent(id)}`, {
       headers: { Authorization: `Bearer ${token}`, Accept: "application/json" },
     });
+    if (response.status === 401) fail("Tu sesión expiró. Vuelve a iniciar sesión.", 401, "AUTH_TOKEN_INVALID");
     if (response.status === 403 || response.status === 404) fail("No tienes acceso a uno de los documentos seleccionados.", 403, "DOCUMENT_FORBIDDEN");
     if (!response.ok) fail("Firestore no está disponible para recuperar el expediente.", 503, "DOCUMENT_STORE_UNAVAILABLE");
     const doc = await response.json() as FirestoreDocument;
@@ -64,8 +70,9 @@ export async function loadCaseChunks(
 
   const chunks: IndexedDocumentChunk[] = [];
   for (const document of documents) {
-    const url = `${base}/users/${encodeURIComponent(uid)}/documents/${encodeURIComponent(document.id)}/chunks?pageSize=30&orderBy=chunkIndex`;
+    const url = `${base}/users/${encodeURIComponent(uid)}/documents/${encodeURIComponent(document.id)}/chunks?pageSize=${MAX_CHUNKS_PER_DOCUMENT}&orderBy=chunkIndex`;
     const response = await fetchImpl(url, { headers: { Authorization: `Bearer ${token}`, Accept: "application/json" } });
+    if (response.status === 401) fail("Tu sesión expiró. Vuelve a iniciar sesión.", 401, "AUTH_TOKEN_INVALID");
     if (response.status === 403 || response.status === 404) fail("No tienes acceso al índice documental solicitado.", 403, "DOCUMENT_FORBIDDEN");
     if (!response.ok) fail("No se pudo recuperar el índice documental desde Firestore.", 503, "DOCUMENT_STORE_UNAVAILABLE");
     const payload = await response.json() as { documents?: FirestoreDocument[] };
@@ -75,7 +82,7 @@ export async function loadCaseChunks(
       const text = valueString(fields.text);
       const chunkIndex = valueNumber(fields.chunkIndex);
       if (valueString(fields.ownerId) !== uid || valueString(fields.orgId) !== expectedOrgId || !text || text.length > 6000 ||
-          !Number.isInteger(chunkIndex) || chunkIndex < 0 || chunkIndex > 29 ||
+          !Number.isInteger(chunkIndex) || chunkIndex < 0 || chunkIndex >= MAX_CHUNKS_PER_DOCUMENT ||
           vector.length !== 768 || vector.some((value) => !Number.isFinite(value))) continue;
       chunks.push({
         id: item.name?.split("/").pop() || `chunk-${chunks.length}`,
@@ -87,5 +94,5 @@ export async function loadCaseChunks(
     }
   }
   if (chunks.length === 0) fail("Los documentos seleccionados no tienen un índice RAG disponible. Reconstruye el índice antes de consultar.", 409, "DOCUMENT_NOT_INDEXED");
-  return chunks.slice(0, 240);
+  return chunks.slice(0, MAX_RETRIEVAL_CANDIDATES);
 }

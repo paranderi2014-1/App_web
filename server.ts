@@ -437,7 +437,7 @@ app.post("/api/legal/jurisprudence/verify", requireAuth, researchLimiter, async 
   const parsed = z.object({
     chamber: z.string().trim().min(2).max(160),
     agreementAndSentence: z.string().trim().min(2).max(100),
-    decisionDate: z.string().regex(/^\\d{4}-\\d{2}-\\d{2}$/),
+    decisionDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
     caseNumber: z.string().trim().max(180).optional().default(""),
     ratio: z.string().trim().min(20).max(5000),
     officialUrl: z.string().url().max(1000),
@@ -2040,6 +2040,7 @@ wss.on("connection", (clientWs: WebSocket, req: http.IncomingMessage, url: URL) 
             closeAll(4029, "max_sessions");
             return;
           }
+          if (closed) return;
           authUser = verified;
           incCount(activeWsByUser, verified.uid);
           await initLiveSession();

@@ -8,25 +8,78 @@ export interface VerifiedJurisprudenceRecord extends JurisprudenceCandidate {
  checkedAt:string;
  matchedIdentifiers:string[];
 }
-function normalize(value:string){return value.normalize("NFD").replace(/[\\u0300-\\u036f]/g,"").toLowerCase().replace(/[^a-z0-9]+/g," ").trim();}
-export async function verifyJurisprudenceRecord(candidate:JurisprudenceCandidate):Promise<VerifiedJurisprudenceRecord>{
- const checkedAt=new Date().toISOString();
- let url:URL;
- try{url=new URL(candidate.officialUrl);}catch{return {...candidate,verificationStatus:"no_comprobada",evidenceLevel:"unavailable",checkedAt,matchedIdentifiers:[]};}
- const officialHost=url.hostname==="csj.gov.py"||url.hostname.endsWith(".csj.gov.py");
- if(url.protocol!=="https:"||!officialHost||!url.pathname.toLowerCase().includes("jurisprudencia")){
-  return {...candidate,verificationStatus:"no_comprobada",evidenceLevel:"unavailable",checkedAt,matchedIdentifiers:[]};
- }
- const result=await fetchOfficialSource(url.toString(),{sourceId:"csj_jurisprudencia",forceRefresh:true,timeoutMs:6000});
- const evidence=normalize([result.title||"",result.excerpt||""].join(" "));
- const identifiers=[candidate.agreementAndSentence,candidate.decisionDate,...(candidate.caseNumber?[candidate.caseNumber]:[])];
- const matchedIdentifiers=identifiers.filter(value=>{const n=normalize(value);return n.length>=4&&evidence.includes(n);});
- const verified=result.reachable&&result.evidenceLevel==="full_html_text"&&matchedIdentifiers.length>=2;
- return {
-  ...candidate,
-  verificationStatus:verified?"verified_official":"no_comprobada",
-  evidenceLevel:result.evidenceLevel==="full_html_text"?"full_html_text":"unavailable",
-  checkedAt,
-  matchedIdentifiers,
- };
+function normalize(value: string) {
+  return value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+}
+
+const MONTHS = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
+
+function dateVariants(value: string): string[] {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (!match) return [value];
+  const [, year, month, day] = match;
+  const monthName = MONTHS[Number(month) - 1];
+  return [
+    value,
+    `${day}/${month}/${year}`,
+    `${Number(day)}/${Number(month)}/${year}`,
+    ...(monthName ? [`${Number(day)} de ${monthName} de ${year}`] : []),
+  ];
+}
+
+function isCsjJurisprudenceUrl(raw: string): boolean {
+  try {
+    const url = new URL(raw);
+    return url.protocol === "https:" &&
+      (url.hostname === "csj.gov.py" || url.hostname.endsWith(".csj.gov.py")) &&
+      url.pathname.toLowerCase().includes("jurisprudencia");
+  } catch {
+    return false;
+  }
+}
+
+export async function verifyJurisprudenceRecord(
+  candidate: JurisprudenceCandidate,
+  fetcher: typeof fetchOfficialSource = fetchOfficialSource
+): Promise<VerifiedJurisprudenceRecord> {
+  const checkedAt = new Date().toISOString();
+  const unavailable: VerifiedJurisprudenceRecord = {
+    ...candidate,
+    verificationStatus: "no_comprobada",
+    evidenceLevel: "unavailable",
+    checkedAt,
+    matchedIdentifiers: [],
+  };
+  if (!isCsjJurisprudenceUrl(candidate.officialUrl)) return unavailable;
+
+  const result = await fetcher(new URL(candidate.officialUrl).toString(), {
+    sourceId: "csj_jurisprudencia",
+    forceRefresh: true,
+    timeoutMs: 6000,
+  });
+  if (!result.reachable || !result.fullText || !isCsjJurisprudenceUrl(result.finalUrl)) return unavailable;
+
+  const evidence = ` ${normalize(`${result.title || ""} ${result.fullText}`)} `;
+  const seen = new Set<string>();
+  const identifiers = [
+    [candidate.agreementAndSentence],
+    dateVariants(candidate.decisionDate),
+    ...(candidate.caseNumber ? [[candidate.caseNumber]] : []),
+  ];
+  const matchedIdentifiers = identifiers
+    .filter((variants) => {
+      const key = normalize(variants[0]);
+      if (key.length < 4 || seen.has(key)) return false;
+      seen.add(key);
+      return variants.some((variant) => evidence.includes(` ${normalize(variant)} `));
+    })
+    .map((variants) => variants[0]);
+
+  return {
+    ...candidate,
+    verificationStatus: matchedIdentifiers.length >= 2 ? "verified_official" : "no_comprobada",
+    evidenceLevel: "full_html_text",
+    checkedAt,
+    matchedIdentifiers,
+  };
 }

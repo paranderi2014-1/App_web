@@ -676,3 +676,80 @@ test("draft approval: SHA-256 content hash changes when approved text changes", 
   assert.match(originalHash, /^[a-f0-9]{64}$/);
   assert.notEqual(originalHash, changedHash);
 });
+
+test("RAG: retrieves all 60 indexed chunks from a document", async () => {
+  const { loadCaseChunks } = await import("../server/documentStore.ts");
+  const own = { ownerId: { stringValue: "u1" }, orgId: { stringValue: "o1" } };
+  const embedding = {
+    arrayValue: { values: Array.from({ length: 768 }, () => ({ doubleValue: 0.1 })) },
+  };
+  const fetchImpl: typeof fetch = async (input) => {
+    const url = String(input);
+    const body = url.includes("/chunks")
+      ? {
+          documents: Array.from({ length: 60 }, (_, index) => ({
+            name: `chunks/${index}`,
+            fields: {
+              ...own,
+              embedding,
+              text: { stringValue: "text" },
+              chunkIndex: { integerValue: String(index) },
+            },
+          })),
+        }
+      : { fields: own };
+    return new Response(JSON.stringify(body));
+  };
+  const chunks = await loadCaseChunks("token", "u1", ["d1"], "o1", "project", "(default)", fetchImpl);
+  assert.equal(chunks.length, 60);
+});
+
+test("auth: distinguishes rejected tokens from verification outages", async () => {
+  const { classifyTokenError } = await import("../server/auth.ts");
+  assert.equal(classifyTokenError({ code: "auth/id-token-expired" }).status, 401);
+  assert.equal(classifyTokenError({ code: "auth/argument-error", message: "Error fetching public keys" }).status, 503);
+  assert.equal(classifyTokenError({ code: "auth/insufficient-permission" }).status, 503);
+});
+
+test("jurisprudence: requires complete source text and two distinct matching identifiers", async () => {
+  const { verifyJurisprudenceRecord } = await import("../server/legalJurisprudence.ts");
+  const { fetchOfficialSource } = await import("../server/legalConnectors.ts");
+  const url = "https://www.csj.gov.py/jurisprudencia/fallo";
+  const candidate = {
+    chamber: "Civil",
+    agreementAndSentence: "1234/2020",
+    decisionDate: "2020-03-05",
+    ratio: "A sufficiently long legal holding for validation.",
+    officialUrl: url,
+  };
+  let fullText: string | undefined;
+  const fetcher: typeof fetchOfficialSource = async () => ({
+    url,
+    finalUrl: url,
+    hierarchy: "primaria",
+    reachable: true,
+    httpStatus: 200,
+    responseMs: 10,
+    title: "Acuerdo y Sentencia",
+    excerpt: "",
+    fullText,
+    fromCache: false,
+    stale: false,
+    changedSinceCache: false,
+    evidenceLevel: "full_html_text",
+    verificationStatus: "no_comprobada",
+    consultedAt: new Date().toISOString(),
+  });
+
+  fullText = "Acuerdo y Sentencia 1234/2020 del 5 de marzo de 2020.";
+  assert.equal((await verifyJurisprudenceRecord(candidate, fetcher)).verificationStatus, "verified_official");
+  fullText = "Acuerdo y Sentencia 11234/2020 del 05/03/2020.";
+  assert.equal((await verifyJurisprudenceRecord(candidate, fetcher)).verificationStatus, "no_comprobada");
+  fullText = undefined;
+  assert.equal((await verifyJurisprudenceRecord(candidate, fetcher)).verificationStatus, "no_comprobada");
+  fullText = "1234/2020";
+  assert.equal(
+    (await verifyJurisprudenceRecord({ ...candidate, caseNumber: "1234/2020" }, fetcher)).verificationStatus,
+    "no_comprobada"
+  );
+});
