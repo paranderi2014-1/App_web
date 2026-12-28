@@ -261,6 +261,7 @@ export function ChatView({
 
     let accumulatedText = "";
     let accumulatedThought = "";
+    let ragWarning = "";
     let collectedSources: CitationSource[] = [];
     let collectedTrace: LegalTrace | undefined;
 
@@ -276,7 +277,7 @@ export function ChatView({
               m.id === assistantMsgId
                 ? {
                     ...m,
-                    content: accumulatedText,
+                    content: ragWarning ? `${ragWarning}\n\n${accumulatedText}` : accumulatedText,
                     thought: accumulatedThought || undefined,
                     sources: collectedSources.length > 0 ? collectedSources : undefined,
                     legalTrace: collectedTrace,
@@ -326,7 +327,10 @@ export function ChatView({
           if (!dataLine) continue;
           const payload = JSON.parse(dataLine);
 
-          if (eventType === "delta" && payload.text) {
+          if (eventType === "rag_warning" && payload.message) {
+            ragWarning = `**Advertencia sobre recuperación jurídica:** ${String(payload.message)}`;
+            updateAssistant();
+          } else if (eventType === "delta" && payload.text) {
             accumulatedText += payload.text;
             updateAssistant();
           } else if (eventType === "thought" && payload.text) {
@@ -357,7 +361,7 @@ export function ChatView({
             m.id === assistantMsgId
               ? {
                   ...m,
-                  content: accumulatedText,
+                  content: ragWarning ? `${ragWarning}\n\n${accumulatedText}` : accumulatedText,
                   thought: accumulatedThought || undefined,
                   sources: collectedSources.length > 0 ? collectedSources : undefined,
                   legalTrace: collectedTrace,

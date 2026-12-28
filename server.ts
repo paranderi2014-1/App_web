@@ -197,9 +197,15 @@ async function getCorpusEmbeddings(): Promise<Array<{ id: string; vector: number
  * Retrieval is best-effort: if the embedding service is unavailable, ordinary chat
  * continues and the assistant is instructed not to invent citations.
  */
-async function getRelevantLegalContext(query: string): Promise<string> {
+type LegalContextResult = {
+  context: string;
+  status: "ok" | "unavailable";
+};
+
+async function getRelevantLegalContext(query: string): Promise<LegalContextResult> {
+  const unavailable: LegalContextResult = { context: "", status: "unavailable" };
   const cleanQuery = query.trim().slice(0, 12000);
-  if (!cleanQuery) return "";
+  if (!cleanQuery) return unavailable;
   try {
     const [queryResult, corpusVectors] = await Promise.all([
       ai.models.embedContent({
@@ -209,7 +215,7 @@ async function getRelevantLegalContext(query: string): Promise<string> {
       getCorpusEmbeddings(),
     ]);
     const queryVector = Array.from(queryResult.embeddings?.[0]?.values ?? []);
-    if (queryVector.length === 0) return "";
+    if (queryVector.length === 0) return unavailable;
 
     const ranked = PARAGUAY_LEGAL_CORPUS
       .map((item, index) => ({
@@ -219,19 +225,19 @@ async function getRelevantLegalContext(query: string): Promise<string> {
       .sort((a, b) => b.score - a.score)
       .slice(0, 5);
 
-    if (ranked.length === 0) return "";
-    return (
+    if (ranked.length === 0) return unavailable;
+    const context =
       "BASE NORMATIVA PARAGUAYA RECUPERADA (referencia curada; no garantiza por sí sola vigencia ni integridad del texto):\n" +
       ranked
         .map(({ item, score }) =>
           `[score ${score.toFixed(3)}] ${item.citation} — ${item.title} [${item.status.toUpperCase()}]. Órgano: ${item.organ}. ${item.summary} Fuente oficial: ${item.sourceUrl}`
         )
         .join("\n\n") +
-      "\n\nUsa estos documentos solo si son pertinentes. No infieras artículos no incluidos en la ficha. Verifica reformas, derogaciones y vigencia en fuentes oficiales; si no puedes comprobarlo, dilo expresamente."
-    );
+      "\n\nUsa estos documentos solo si son pertinentes. No infieras artículos no incluidos en la ficha. Verifica reformas, derogaciones y vigencia en fuentes oficiales; si no puedes comprobarlo, dilo expresamente.";
+    return { context, status: "ok" };
   } catch {
-    // Embeddings are an enhancement, not a hard dependency for the legal chat.
-    return "";
+    // Retrieval remains optional, but the caller must disclose this degradation.
+    return unavailable;
   }
 }
 
@@ -557,7 +563,7 @@ app.post("/api/chat", requireAuth, standardAiLimiter, async (req, res) => {
       .map((message) => message.content)
       .join("\n");
     const webSearchSupported = true;
-    const [legalContext, dynamic] = await Promise.all([
+    const [legalContextResult, dynamic] = await Promise.all([
       getRelevantLegalContext(recentUserContext),
       prepareDynamicLegalContext(recentUserContext, {
         module: "chat",
@@ -567,6 +573,16 @@ app.post("/api/chat", requireAuth, standardAiLimiter, async (req, res) => {
         maxProbeSources: 3,
       }),
     ]);
+    const legalContext = legalContextResult.context;
+    const ragFallbackInstruction = legalContextResult.status === "unavailable"
+      ? "ADVERTENCIA DE RECUPERACIÓN: el corpus semántico jurídico local no estuvo disponible para esta consulta. No afirmes que recuperaste documentos del corpus ni presentes la ausencia de resultados como evidencia de inexistencia normativa. Basa la respuesta en la búsqueda web oficial disponible, identifica las fuentes consultadas y declara cualquier limitación."
+      : "";
+
+    if (legalContextResult.status === "unavailable") {
+      sendEvent("rag_warning", {
+        message: "El corpus semántico jurídico local no estuvo disponible. La respuesta debe apoyarse en fuentes oficiales consultadas y no en documentos recuperados del corpus.",
+      });
+    }
 
     const autoWebSearch = true;
     const webSearchInstruction =
@@ -574,7 +590,7 @@ app.post("/api/chat", requireAuth, standardAiLimiter, async (req, res) => {
     const requestPayload: Record<string, unknown> = {
       model: chosenModel,
       input: inputSteps,
-      system_instruction: [systemInstruction, webSearchInstruction, dynamic.promptContext, legalContext]
+      system_instruction: [systemInstruction, webSearchInstruction, dynamic.promptContext, legalContext, ragFallbackInstruction]
         .filter(Boolean)
         .join("\n\n"),
       stream: true,
