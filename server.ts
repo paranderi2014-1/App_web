@@ -1018,13 +1018,14 @@ app.post(
       }
       try {
         const token = extractBearerFromHeader(req.headers.authorization);
-        const uid = req.authUser?.uid;
-        if (!token || !uid) {
+        const authUser = req.authUser;
+        const uid = authUser?.uid;
+        if (!token || !authUser || !uid) {
           res.status(401).json({ error: "Autenticación requerida para recuperar el expediente.", code: "AUTH_REQUIRED" });
           return;
         }
         documentChunks = await loadCaseChunks(
-          token, uid, documentIds as string[], req.authUser.orgId, getFirebaseProjectId(), getFirestoreDatabaseId()
+          token, uid, documentIds as string[], authUser.orgId, getFirebaseProjectId(), getFirestoreDatabaseId()
         );
       } catch (err: any) {
         res.status(Number(err?.status) || 503).json({
