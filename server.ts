@@ -29,6 +29,7 @@ import {
 import { getLegalLibraryDocument, searchLegalLibrary } from "./server/legalLibrary.ts";
 import { defaultLegalStore } from "./server/legalCache.ts";
 import { checkCatalogHealth } from "./server/legalConnectors.ts";
+import { listLegalMonitorEvents, reviewLegalMonitorEvent, runLegalMonitor } from "./server/legalMonitor.ts";
 import {
   buildLegalSafetyRulesBlock,
   LEGAL_SAFETY_POLICY_VERSION,
@@ -1403,6 +1404,27 @@ app.post("/api/demands/analyze", requireAuth, heavyAiLimiter, async (req, res) =
     const formatted = formatGeminiError(err);
     res.status(formatted.status).json({ error: formatted.message, code: formatted.code });
   }
+});
+
+
+/** REM-22: monitoreo manual de cambios en fuentes oficiales; no declara vigencia ni incorpora normas automáticamente. */
+app.get("/api/legal/monitor", requireAuth, standardAiLimiter, (req, res) => {
+  res.json({ events: listLegalMonitorEvents(req.authUser!.uid), scheduled: false, notice: "El monitoreo programado permanece diferido. Los cambios detectados requieren revisión humana y cotejo del documento oficial." });
+});
+app.post("/api/legal/monitor/run", requireAuth, researchLimiter, async (req, res) => {
+  try {
+    const result = await runLegalMonitor(req.authUser!.uid);
+    res.json({ ...result, scheduled: false, notice: "La detección de cambios no equivale a modificación, derogación ni cambio de vigencia. Cada alerta queda pendiente de revisión profesional." });
+  } catch {
+    res.status(503).json({ error: "No se pudo completar la consulta de las fuentes oficiales.", code: "LEGAL_MONITOR_UNAVAILABLE" });
+  }
+});
+app.post("/api/legal/monitor/:id/review", requireAuth, standardAiLimiter, (req, res) => {
+  const parsed = z.object({ decision: z.enum(["reviewed","dismissed"]), note: z.string().trim().max(2000).optional().default("") }).strict().safeParse(req.body);
+  if (!parsed.success) { res.status(400).json({ error: "Decisión de revisión inválida.", code: "VALIDATION_ERROR" }); return; }
+  const event = reviewLegalMonitorEvent(req.authUser!.uid, String(req.params.id), parsed.data.decision, parsed.data.note);
+  if (!event) { res.status(404).json({ error: "Alerta no encontrada.", code: "MONITOR_EVENT_NOT_FOUND" }); return; }
+  res.json({ event });
 });
 
 // 5B. Autonomous Deep Research Agent (owner-bound & gated when paid models disabled)

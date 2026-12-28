@@ -7,6 +7,7 @@ import { ConfirmDialog } from "./ConfirmDialog.tsx";
 import { ExportButtons } from "./ExportButtons.tsx";
 import { LegalTracePanel } from "./LegalTracePanel.tsx";
 import { DemandAnalysisView } from "./DemandAnalysisView.tsx";
+import { LegalMonitorView } from "./LegalMonitorView.tsx";
 import { MarkdownContent } from "./MarkdownContent.tsx";
 
 interface ResearchViewProps {
@@ -35,7 +36,7 @@ export function ResearchView({
   capabilities,
   orgId,
 }: ResearchViewProps) {
-  const [tab, setTab] = useState<"web" | "deep" | "library" | "demands">("web");
+  const [tab, setTab] = useState<"web" | "deep" | "library" | "demands" | "monitor">("web");
   const [webQuery, setWebQuery] = useState("");
   const [focus, setFocus] = useState("legislacion");
   const [webLoading, setWebLoading] = useState(false);
@@ -308,6 +309,7 @@ export function ResearchView({
           </button>
           <button type="button" onClick={() => setTab("library")} className={`px-3.5 py-1.5 text-xs font-medium rounded-sm cursor-pointer ${tab==="library"?"bg-white text-[#111827]":"text-[#4B5563]"}`}>Biblioteca documental</button>
           <button type="button" onClick={() => setTab("demands")} className={`px-3.5 py-1.5 text-xs font-medium rounded-sm cursor-pointer ${tab==="demands"?"bg-white text-[#111827]":"text-[#4B5563]"}`}>Análisis de demandas</button>
+          <button type="button" onClick={() => setTab("monitor")} className={`px-3.5 py-1.5 text-xs font-medium rounded-sm cursor-pointer ${tab==="monitor"?"bg-white text-[#111827]":"text-[#4B5563]"}`}>Monitor normativo</button>
         </div>
       </div>
 
@@ -571,6 +573,7 @@ export function ResearchView({
       )}
 
       {tab === "demands" && <DemandAnalysisView isAuthenticated={isAuthenticated} onRequireSignIn={onRequireSignIn} />}
+      {tab === "monitor" && <LegalMonitorView isAuthenticated={isAuthenticated} onRequireSignIn={onRequireSignIn} />}
 
       {/* Persisted Research History */}
       <section className="space-y-3 pt-4 border-t border-[#E5E7EB]">
