@@ -14,6 +14,7 @@ import {
 import type { NormativeStatus } from "./legalSafety.ts";
 
 export interface OfficialFetchResult {
+  fullText?: string;
   url: string;
   finalUrl: string;
   sourceId?: string;
@@ -66,7 +67,7 @@ function decodeHtmlEntities(text: string): string {
     });
 }
 
-export function extractSafeTextFromHtml(html: string): { title: string; text: string } {
+export function extractSafeTextFromHtml(html: string, maxChars = 20000): { title: string; text: string } {
   const titleMatch = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
   const title = titleMatch
     ? decodeHtmlEntities(titleMatch[1].replace(/<[^>]+>/g, " ")).replace(/\s+/g, " ").trim().slice(0, 240)
@@ -85,7 +86,7 @@ export function extractSafeTextFromHtml(html: string): { title: string; text: st
     .replace(/\n{3,}/g, "\n\n")
     .trim();
 
-  return { title, text: plain.slice(0, 20000) };
+  return { title, text: plain.slice(0, maxChars) };
 }
 
 async function readBodyCapped(response: Response, maxBytes: number): Promise<string> {
@@ -358,6 +359,7 @@ export async function fetchOfficialSource(
       const rawBody = await readBodyCapped(response, MAX_BODY_BYTES);
       const isHtml = contentType.includes("html") || /^\s*</.test(rawBody);
       const extracted = isHtml ? extractSafeTextFromHtml(rawBody) : { title: "", text: rawBody.trim().slice(0, 20000) };
+      const completeHtml = contentType.includes("html") && Buffer.byteLength(rawBody) < MAX_BODY_BYTES;
       const contentHash = hashContent(extracted.text || rawBody);
 
       const saved = store.recordCachedFetch({
@@ -384,6 +386,7 @@ export async function fetchOfficialSource(
         reachable: true,
         httpStatus: response.status,
         responseMs: elapsedMs,
+        fullText: completeHtml ? extractSafeTextFromHtml(rawBody, MAX_BODY_BYTES).text : undefined,
         title: saved.entry.title,
         excerpt: saved.entry.excerpt,
         contentType: saved.entry.contentType,

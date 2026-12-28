@@ -44,8 +44,8 @@ export function DemandAnalysisView({ isAuthenticated, onRequireSignIn }: DemandA
   return (
     <section className="space-y-5">
       <div className="bg-white border border-[#E5E7EB] p-5 space-y-2">
-        <h2 className="text-base font-semibold text-[#111827]">Análisis y contestación de demandas</h2>
-        <p className="text-xs text-[#4B5563] leading-relaxed">Carga el texto extraído de la demanda. El análisis identifica pretensiones, hechos, defensas posibles, prueba, normativa y estrategia preliminar. La salida queda pendiente de revisión del abogado; no se presenta automáticamente.</p>
+        <h2 className="text-base font-semibold text-[#111827]">Análisis y contestación de demandas <span className="ml-1 text-[10px] font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded px-1.5 py-0.5">Parcial</span></h2>
+        <p className="text-xs text-[#4B5563] leading-relaxed">Carga el texto extraído de la demanda. El análisis identifica pretensiones, hechos, defensas posibles, prueba, normativa y estrategia preliminar. La salida queda pendiente de revisión del abogado; no se presenta automáticamente. Solo admite texto pegado (sin carga de archivos) y el informe no se guarda: expórtalo antes de salir.</p>
       </div>
       <form onSubmit={(e) => void analyze(e)} className="bg-white border border-[#E5E7EB] p-5 space-y-4">
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3">

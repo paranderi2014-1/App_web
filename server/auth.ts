@@ -137,6 +137,15 @@ export async function verifyLiveOrgMembership(
       signal: controller.signal,
     });
 
+    if (res.status === 401) {
+      return {
+        ok: false,
+        status: 401,
+        code: "AUTH_TOKEN_INVALID",
+        error: "Tu sesión expiró. Vuelve a iniciar sesión.",
+      };
+    }
+
     if (res.status === 403 || res.status === 404) {
       return {
         ok: false,
@@ -202,16 +211,21 @@ export async function verifyBearerToken(
     throw err;
   }
 
+  if (!firebaseConfig.projectId) {
+    const err = new Error("Configuración de Firebase incompleta en el servidor.") as Error & {
+      status?: number;
+      code?: string;
+    };
+    err.status = 503;
+    err.code = "AUTH_CONFIG_MISSING";
+    throw err;
+  }
+
   let decoded: DecodedIdToken;
   try {
-    decoded = await adminAuth.verifyIdToken(token);
-  } catch {
-    const err = new Error(
-      "Tu sesión expiró o no es válida. Vuelve a iniciar sesión con Google."
-    ) as Error & { status?: number; code?: string };
-    err.status = 401;
-    err.code = "AUTH_TOKEN_INVALID";
-    throw err;
+    decoded = await adminAuth.verifyIdToken(token, process.env.FIREBASE_CHECK_REVOKED === "true");
+  } catch (error) {
+    throw classifyTokenError(error);
   }
 
   if (!decoded.uid) {
@@ -262,6 +276,37 @@ export function extractBearerFromHeader(headerValue?: string | string[]): string
   return match ? match[1].trim() : null;
 }
 
+type HttpAuthError = Error & { status: number; code: string };
+
+function authError(status: number, code: string, message: string): HttpAuthError {
+  return Object.assign(new Error(message), { status, code });
+}
+
+export function classifyTokenError(error: unknown): HttpAuthError {
+  const { code = "", message = "" } = (error ?? {}) as { code?: string; message?: string };
+  const rejected = [
+    "auth/argument-error",
+    "auth/invalid-argument",
+    "auth/invalid-id-token",
+    "auth/id-token-expired",
+    "auth/id-token-revoked",
+    "auth/user-disabled",
+    "auth/user-not-found",
+  ].includes(code);
+  if (rejected && !/error fetching|ENOTFOUND|ECONN|ETIMEDOUT|EAI_AGAIN/i.test(message)) {
+    return authError(
+      401,
+      "AUTH_TOKEN_INVALID",
+      "Tu sesión expiró o no es válida. Vuelve a iniciar sesión con Google."
+    );
+  }
+  return authError(
+    503,
+    "AUTH_VERIFY_UNAVAILABLE",
+    "No se pudo verificar tu sesión en este momento. Intenta nuevamente."
+  );
+}
+
 export async function requireAuth(req: Request, res: Response, next: NextFunction): Promise<void> {
   const token = extractBearerFromHeader(req.headers.authorization);
   if (!token) {
@@ -279,7 +324,7 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
     req.authUser = await verifyBearerToken(token, requestedOrgId || null);
     next();
   } catch (err: any) {
-    res.status(err?.status || 401).json({
+    res.status(err?.status || 503).json({
       error: err?.message || "Autenticación rechazada.",
       code: err?.code || "AUTH_FAILED",
     });
