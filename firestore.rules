@@ -227,7 +227,7 @@ service cloud.firestore {
         && (!('reviewStatus' in data) || data.reviewStatus in ['draft', 'pending_approval', 'approved', 'changes_requested'])
         && (!('approval' in data) || data.approval == null || (
           data.approval is map
-          && data.approval.keys().hasOnly(['approvedAt', 'approvedByUid', 'approvedByEmail', 'approvedByName', 'professionalRegistration', 'declaration', 'versionNumber'])
+          && data.approval.keys().hasOnly(['approvedAt', 'approvedByUid', 'approvedByEmail', 'approvedByName', 'professionalRegistration', 'declaration', 'versionNumber', 'contentHash'])
           && isValidString(data.approval.approvedAt, 1, 40)
           && isValidString(data.approval.approvedByUid, 1, 128)
           && isValidString(data.approval.approvedByEmail, 0, 200)
@@ -237,6 +237,10 @@ service cloud.firestore {
           && data.approval.versionNumber is number
           && data.approval.versionNumber >= 0
           && data.approval.versionNumber <= 9999
+          && (!('contentHash' in data.approval) || (
+            isValidString(data.approval.contentHash, 64, 64)
+            && data.approval.contentHash.matches('^[a-f0-9]{64}$')
+          ))
           && data.approval.approvedByUid == request.auth.uid
         ))
         && (!('legalTrace' in data) || data.legalTrace == null || (data.legalTrace is map && data.legalTrace.size() <= 32))

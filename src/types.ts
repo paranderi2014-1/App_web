@@ -322,6 +322,7 @@ export interface DraftApproval {
   professionalRegistration: string;
   declaration: string;
   versionNumber: number;
+  contentHash?: string;
 }
 
 export interface SavedDraft {

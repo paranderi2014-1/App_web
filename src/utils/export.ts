@@ -24,8 +24,9 @@ function triggerBlobDownload(blob: Blob, filename: string): void {
   URL.revokeObjectURL(url);
 }
 
-export function exportToTxt(title: string, content: string): void {
-  const full = `${title}\n${"=".repeat(Math.min(60, Math.max(10, title.length)))}\n\n${content}\n\n---\nGenerado por Lex IA Paraguay · Carácter orientativo.\n`;
+export function exportToTxt(title: string, content: string, subtitle?: string): void {
+  const metadata = subtitle ? `${subtitle}\n\n` : "";
+  const full = `${title}\n${"=".repeat(Math.min(60, Math.max(10, title.length)))}\n\n${metadata}${content}\n\n---\nGenerado por Lex IA Paraguay · Carácter orientativo.\n`;
   const blob = new Blob([full], { type: "text/plain;charset=utf-8" });
   triggerBlobDownload(blob, `${safeFileSlug(title)}.txt`);
 }

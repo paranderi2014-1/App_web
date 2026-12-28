@@ -5,6 +5,7 @@ import { authenticatedFetch } from "../utils/api.ts";
 import { formatShortDate } from "../utils/storage.ts";
 import { ConfirmDialog } from "./ConfirmDialog.tsx";
 import { ExportButtons } from "./ExportButtons.tsx";
+import { createDraftContentHash } from "../utils/draftApproval.ts";
 import { LegalTracePanel } from "./LegalTracePanel.tsx";
 import { MarkdownContent } from "./MarkdownContent.tsx";
 
@@ -86,9 +87,16 @@ export function DraftsView({
   const [lastSources, setLastSources] = useState<CitationSource[]>([]);
   const [approvalConfirmed, setApprovalConfirmed] = useState(false);
   const [approvalRegistration, setApprovalRegistration] = useState("");
+  const [approvalBusy, setApprovalBusy] = useState(false);
+  const [approvalError, setApprovalError] = useState("");
   const [versionHistory, setVersionHistory] = useState<DraftVersion[]>([]);
   const activeDraft = drafts.find((draft) => draft.id === activeDraftId) ?? null;
   const activeStatus = activeDraft?.reviewStatus ?? "draft";
+  const approvalMatchesEditor = Boolean(
+    activeDraft?.approval?.contentHash &&
+    activeDraft.content === editorText &&
+    activeDraft.title === (title.trim() || activeDraft.title)
+  );
 
   const makeAuditEvent = (action: string, details: string): DraftAuditEvent => ({
     id: "da-" + Date.now() + "-" + Math.random().toString(36).slice(2, 7),
@@ -310,12 +318,27 @@ export function DraftsView({
     persistWorkflowChange({ ...activeDraft, title: title.trim() || activeDraft.title, content: editorText, versionNumber, versions, reviewStatus: "pending_approval", approval: undefined, sourceWarning: changed ? "Se modificó el texto al remitirlo a aprobación; verificar nuevamente las citas y fuentes jurídicas." : activeDraft.sourceWarning, auditTrail: [...(activeDraft.auditTrail || []), audit].slice(-40), updatedAt: new Date().toISOString() }, audit.action, audit.details);
   };
 
-  const handleApprove = () => {
-    if (!activeDraft || activeStatus !== "pending_approval" || activeDraft.content !== editorText || !actor?.uid || !actor.emailVerified || !approvalConfirmed || !approvalRegistration.trim()) return;
-    const declaration = "Declaro que revisé integralmente el contenido, los hechos, la prueba, las citas normativas y jurisprudenciales, la competencia, la pretensión y el petitorio; asumo la responsabilidad profesional por esta versión.";
-    const audit = makeAuditEvent("draft.approval_declared", "Aprobación profesional declarada de la versión " + (activeDraft.versionNumber || 1) + ".");
-    persistWorkflowChange({ ...activeDraft, content: editorText, reviewStatus: "approved", approval: { approvedAt: new Date().toISOString(), approvedByUid: actor.uid, approvedByEmail: actor.email, approvedByName: actor.displayName || actor.email, professionalRegistration: approvalRegistration.trim(), declaration, versionNumber: activeDraft.versionNumber || 1 }, auditTrail: [...(activeDraft.auditTrail || []), audit].slice(-40), updatedAt: new Date().toISOString() }, audit.action, audit.details);
-    setApprovalConfirmed(false);
+  const handleApprove = async () => {
+    if (!activeDraft || activeStatus !== "pending_approval" || activeDraft.content !== editorText || !actor?.uid || !actor.emailVerified || !approvalConfirmed || !approvalRegistration.trim() || approvalBusy) return;
+    setApprovalBusy(true);
+    setApprovalError("");
+    try {
+      const approvedTitle = title.trim() || activeDraft.title;
+      const contentHash = await createDraftContentHash({
+        title: approvedTitle,
+        docType: activeDraft.docType,
+        city: activeDraft.city,
+        content: editorText,
+      });
+      const declaration = "Declaro que revisé integralmente el contenido, los hechos, la prueba, las citas normativas y jurisprudenciales, la competencia, la pretensión y el petitorio; asumo la responsabilidad profesional por esta versión.";
+      const audit = makeAuditEvent("draft.approval_declared", "Autodeclaración de aprobación de la versión " + (activeDraft.versionNumber || 1) + ".");
+      persistWorkflowChange({ ...activeDraft, title: approvedTitle, content: editorText, reviewStatus: "approved", approval: { approvedAt: new Date().toISOString(), approvedByUid: actor.uid, approvedByEmail: actor.email, approvedByName: actor.displayName || actor.email, professionalRegistration: approvalRegistration.trim(), declaration, versionNumber: activeDraft.versionNumber || 1, contentHash }, auditTrail: [...(activeDraft.auditTrail || []), audit].slice(-40), updatedAt: new Date().toISOString() }, audit.action, audit.details);
+      setApprovalConfirmed(false);
+    } catch {
+      setApprovalError("No se pudo generar la huella SHA-256. La aprobación no fue registrada.");
+    } finally {
+      setApprovalBusy(false);
+    }
   };
 const handleRequestChanges = () => {
     if (!activeDraft) return;
@@ -595,7 +618,7 @@ const handleRequestChanges = () => {
               </button>
               <ExportButtons
                 title={title.trim() || "Borrador legal"}
-                subtitle={`${city} · Lex IA Paraguay`}
+                subtitle={`${activeDraft?.city || city} · Lex IA Paraguay · ${activeDraft?.approval ? (activeDraft.approval.contentHash ? (approvalMatchesEditor ? `Autodeclaración del autor, matrícula no verificada · Huella SHA-256: ${activeDraft.approval.contentHash}` : "La huella de la aprobación no corresponde al contenido exportado") : "Aprobación declarada sin huella SHA-256; contenido no cotejado") : "Sin aprobación profesional registrada"}`}
                 content={editorText}
               />
             </div>
@@ -626,13 +649,18 @@ const handleRequestChanges = () => {
                     <input type="checkbox" checked={approvalConfirmed} onChange={(e) => setApprovalConfirmed(e.target.checked)} className="mt-0.5" />
                     Declaro que revisé integralmente esta versión y asumo la responsabilidad profesional por su contenido, hechos, pruebas, citas y petitorio.
                   </label>
-                  <button type="button" onClick={handleApprove} disabled={!actor?.uid || !actor.emailVerified || !approvalConfirmed || !approvalRegistration.trim() || !editorText.trim() || activeStatus !== "pending_approval"} className="px-3 py-1.5 text-xs font-semibold text-white bg-[#162B4D] rounded-md disabled:opacity-40">Aprobar versión actual</button>
+                  <button type="button" onClick={() => void handleApprove()} disabled={approvalBusy || !actor?.uid || !actor.emailVerified || !approvalConfirmed || !approvalRegistration.trim() || !editorText.trim() || activeStatus !== "pending_approval"} className="px-3 py-1.5 text-xs font-semibold text-white bg-[#162B4D] rounded-md disabled:opacity-40">{approvalBusy ? "Generando huella..." : "Aprobar versión actual"}</button>
+                  {approvalError && <p role="alert" className="text-[10px] text-[#B91C1C]">{approvalError}</p>}
                   {!actor?.emailVerified && <p className="text-[10px] text-[#6B7280]">La aprobación requiere una sesión autenticada con correo verificado.</p>}
-                  <p className="text-[10px] text-[#6B7280]">El sistema registra la matrícula declarada, pero no verifica automáticamente la habilitación profesional ante la CSJ.</p>
+                  <p className="text-[10px] text-[#6B7280]">La aprobación es una autodeclaración del autor. La matrícula profesional se registra como dato declarado y no se verifica automáticamente ante la CSJ; no constituye revisión independiente ni firma digital.</p>
                 </div>
               )}
               {activeDraft.sourceWarning && <p className="text-[11px] text-[#8A4B08]">{activeDraft.sourceWarning}</p>}
-              {activeDraft.approval && <p className="text-[11px] text-[#374151]">Aprobación declarada por {activeDraft.approval.approvedByName || activeDraft.approval.approvedByEmail} · Matrícula CSJ {activeDraft.approval.professionalRegistration} · {formatShortDate(activeDraft.approval.approvedAt)} · versión {activeDraft.approval.versionNumber}</p>}
+              {activeDraft.approval && (
+                <p className="text-[11px] text-[#374151]">
+                  Autodeclaración del autor, matrícula no verificada. Registrada por {activeDraft.approval.approvedByName || activeDraft.approval.approvedByEmail} · Matrícula CSJ declarada {activeDraft.approval.professionalRegistration} · {formatShortDate(activeDraft.approval.approvedAt)} · versión {activeDraft.approval.versionNumber} · Huella SHA-256: {activeDraft.approval.contentHash || "sin huella"}. {approvalMatchesEditor ? "La huella corresponde al contenido actual." : "El contenido actual difiere o no tiene huella; no se considera validado por esta aprobación."}
+                </p>
+              )}
               {(activeDraft.versions?.length || 0) > 0 && (
                 <details className="border-t border-[#E5E7EB] pt-3">
                   <summary className="cursor-pointer text-xs font-medium text-[#374151]">Historial de versiones ({versionHistory.length || activeDraft.versions?.length || 0})</summary>

@@ -26,7 +26,7 @@ export function ExportButtons({ title, content, subtitle }: ExportButtonsProps) 
     <div className="inline-flex flex-wrap items-center gap-1.5">
       <button
         type="button"
-        onClick={() => exportToTxt(title, content)}
+        onClick={() => exportToTxt(title, content, subtitle)}
         className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium text-[#374151] border border-[#D1D5DB] bg-white hover:bg-[#F3F4F6] rounded-md cursor-pointer"
         title="Exportar como TXT"
       >

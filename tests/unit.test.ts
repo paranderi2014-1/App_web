@@ -24,6 +24,7 @@ import {
   MINIMUM_WAGE_PRESETS,
 } from "../src/utils/paraguayLegal.ts";
 import { partitionMigrationItems } from "../src/utils/migration.ts";
+import { createDraftContentHash } from "../src/utils/draftApproval.ts";
 import { verifyLiveOrgMembership } from "../server/auth.ts";
 import fs from "node:fs";
 import os from "node:os";
@@ -656,4 +657,22 @@ test("security: connector blocks non-official redirects, strips scripts from HTM
   } finally {
     cleanup();
   }
+});
+
+
+test("draft approval: SHA-256 content hash changes when approved text changes", async () => {
+  const draft = {
+    title: "Demanda ordinaria",
+    docType: "Demanda civil",
+    city: "Asunción",
+    content: "Hechos y petitorio originales",
+  };
+  const originalHash = await createDraftContentHash(draft);
+  const changedHash = await createDraftContentHash({
+    ...draft,
+    content: "Hechos y petitorio modificados",
+  });
+
+  assert.match(originalHash, /^[a-f0-9]{64}$/);
+  assert.notEqual(originalHash, changedHash);
 });
