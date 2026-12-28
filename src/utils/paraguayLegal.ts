@@ -288,6 +288,10 @@ export interface DeadlineCalculationInput {
   dayType: "habiles" | "corridos";
   includeFeriaJudicial: boolean;
   extraDecreeDates?: string[];
+  sourceCitation?: string;
+  sourceUrl?: string;
+  triggerEvent?: string;
+  humanConfirmed?: boolean;
 }
 
 export interface DeadlineCalculationOutput {
@@ -297,6 +301,17 @@ export interface DeadlineCalculationOutput {
   graceDateLabel: string;
   skippedHolidays: HolidayEntry[];
   skippedFeriaDays: number;
+  sourceCitation: string;
+  sourceUrl: string;
+  triggerEvent: string;
+  humanConfirmed: boolean;
+  verificationStatus: "no_comprobada" | "user_confirmed_pending_official_check";
+  verificationNote: string;
+}
+
+function isOfficialGovPyUrl(rawUrl: string): boolean {
+  try { const url = new URL(rawUrl); return url.protocol === "https:" && (url.hostname === "gov.py" || url.hostname.endsWith(".gov.py")); }
+  catch { return false; }
 }
 
 export function calculateParaguayDeadline(
@@ -381,5 +396,13 @@ export function calculateParaguayDeadline(
     graceDateLabel: fmt(grace),
     skippedHolidays: Array.from(skippedHolidayMap.values()).sort((a, b) => a.date.localeCompare(b.date)),
     skippedFeriaDays,
+    sourceCitation: input.sourceCitation?.trim().slice(0, 240) ?? "",
+    sourceUrl: input.sourceUrl?.trim().slice(0, 1000) ?? "",
+    triggerEvent: input.triggerEvent?.trim().slice(0, 300) ?? "",
+    humanConfirmed: Boolean(input.humanConfirmed),
+    verificationStatus: input.humanConfirmed && Boolean(input.sourceCitation?.trim()) && Boolean(input.triggerEvent?.trim()) && isOfficialGovPyUrl(input.sourceUrl ?? "")
+      ? "user_confirmed_pending_official_check"
+      : "no_comprobada",
+    verificationNote: "El cálculo es orientativo. La fuente aportada no fue cotejada automáticamente; confirmar norma, fuero, tipo de plazo, acto inicial, notificación y calendario aplicable.",
   };
 }

@@ -60,6 +60,10 @@ export function CalculatorsView({
     loadExtraDecreeHolidays()
   );
   const [newDecreeDate, setNewDecreeDate] = useState("");
+  const [deadlineNormativeBasis, setDeadlineNormativeBasis] = useState("");
+  const [deadlineSourceUrl, setDeadlineSourceUrl] = useState("");
+  const [deadlineTrigger, setDeadlineTrigger] = useState("");
+  const [deadlineHumanConfirmed, setDeadlineHumanConfirmed] = useState(false);
 
   // Quick explain & save state
   const [quickExplain, setQuickExplain] = useState("");
@@ -92,8 +96,12 @@ export function CalculatorsView({
         dayType,
         includeFeriaJudicial,
         extraDecreeDates,
+        sourceCitation: deadlineNormativeBasis,
+        sourceUrl: deadlineSourceUrl,
+        triggerEvent: deadlineTrigger,
+        humanConfirmed: deadlineHumanConfirmed,
       }),
-    [startDate, daysCount, dayType, includeFeriaJudicial, extraDecreeDates]
+    [startDate, daysCount, dayType, includeFeriaJudicial, extraDecreeDates, deadlineNormativeBasis, deadlineSourceUrl, deadlineTrigger, deadlineHumanConfirmed]
   );
 
   const activeYearHolidays = useMemo(() => {
@@ -139,11 +147,26 @@ export function CalculatorsView({
       `Plazo de gracia (Art. 150 CPC, hasta 09:00 hs): ${deadlineResult?.graceDateLabel ?? ""}`,
       `Feriados omitidos: ${deadlineResult?.skippedHolidays.map((h) => `${h.date} (${h.name})`).join(", ") || "Ninguno"}`,
       `Días de feria judicial omitidos: ${deadlineResult?.skippedFeriaDays ?? 0}`,
-      `Fuentes: Ley N° 7544/2025, CPC Ley N° 1337/88, Acordadas CSJ feria de enero.`,
+      `Norma invocada: ${deadlineResult?.sourceCitation || "No indicada"}`,
+      `Fuente oficial aportada: ${deadlineResult?.sourceUrl || "No indicada"}`,
+      `Acto inicial: ${deadlineResult?.triggerEvent || "No indicado"}`,
+      `Confirmación humana: ${deadlineResult?.humanConfirmed ? "Sí" : "No"}`,
+      `Estado: ${deadlineResult?.verificationStatus || "no_comprobada"}`,
+      `Advertencia: ${deadlineResult?.verificationNote || "Fuente y cómputo pendientes de cotejo."}`,
     ].join("\n");
   };
 
+  const hasOfficialDeadlineSource = (() => {
+    try { const url = new URL(deadlineSourceUrl); return url.protocol === "https:" && (url.hostname === "gov.py" || url.hostname.endsWith(".gov.py")); }
+    catch { return false; }
+  })();
+  const canSaveDeadline = Boolean(deadlineHumanConfirmed && deadlineNormativeBasis.trim() && deadlineTrigger.trim() && hasOfficialDeadlineSource);
+
   const handleSave = () => {
+    if (tab === "plazos" && !canSaveDeadline) {
+      setQuickError("Para guardar el plazo, identifica norma, fuente oficial y acto inicial, y confirma manualmente los datos. La confirmación no sustituye el cotejo jurídico.");
+      return;
+    }
     if (!isAuthenticated || !onPersistCalculation) {
       onRequireSignIn?.();
       return;
@@ -453,7 +476,7 @@ export function CalculatorsView({
               <input
                 type="date"
                 value={startDate}
-                onChange={(e) => setStartDate(e.target.value)}
+                onChange={(e) => { setStartDate(e.target.value); setDeadlineHumanConfirmed(false); }}
                 className="w-full border border-[#D1D5DB] rounded-md px-3 py-2 text-sm font-mono"
               />
             </div>
@@ -466,7 +489,7 @@ export function CalculatorsView({
                   min={1}
                   max={365}
                   value={daysCount}
-                  onChange={(e) => setDaysCount(Math.max(1, Number(e.target.value) || 1))}
+                  onChange={(e) => { setDaysCount(Math.max(1, Number(e.target.value) || 1)); setDeadlineHumanConfirmed(false); }}
                   className="w-full border border-[#D1D5DB] rounded-md px-3 py-2 text-sm font-mono"
                 />
               </div>
@@ -474,7 +497,7 @@ export function CalculatorsView({
                 <label className="text-xs font-medium text-[#374151]">Tipo de cómputo</label>
                 <select
                   value={dayType}
-                  onChange={(e) => setDayType(e.target.value as "habiles" | "corridos")}
+                  onChange={(e) => { setDayType(e.target.value as "habiles" | "corridos"); setDeadlineHumanConfirmed(false); }}
                   className="w-full border border-[#D1D5DB] bg-white rounded-md px-3 py-2 text-sm"
                 >
                   <option value="habiles">Días hábiles (CPC)</option>
@@ -487,10 +510,28 @@ export function CalculatorsView({
               <input
                 type="checkbox"
                 checked={includeFeriaJudicial}
-                onChange={(e) => setIncludeFeriaJudicial(e.target.checked)}
+                onChange={(e) => { setIncludeFeriaJudicial(e.target.checked); setDeadlineHumanConfirmed(false); }}
               />
               Excluir feria judicial CSJ (1 al 31 de enero)
             </label>
+
+            <div className="border-t border-[#E5E7EB] pt-3 space-y-3">
+              <p className="text-xs font-semibold text-[#374151]">Fundamento del plazo y verificación humana</p>
+              <label className="block space-y-1 text-xs text-[#374151]">Norma y artículo aplicable
+                <input value={deadlineNormativeBasis} onChange={e=>{setDeadlineNormativeBasis(e.target.value);setDeadlineHumanConfirmed(false);}} maxLength={240} placeholder="Ej. Ley, artículo e inciso" className="w-full border border-[#D1D5DB] rounded-md px-3 py-2 text-sm"/>
+              </label>
+              <label className="block space-y-1 text-xs text-[#374151]">Enlace oficial de la norma
+                <input value={deadlineSourceUrl} onChange={e=>{setDeadlineSourceUrl(e.target.value);setDeadlineHumanConfirmed(false);}} maxLength={1000} placeholder="https://...gov.py/..." className="w-full border border-[#D1D5DB] rounded-md px-3 py-2 text-sm"/>
+              </label>
+              <label className="block space-y-1 text-xs text-[#374151]">Acto que inicia el cómputo
+                <input value={deadlineTrigger} onChange={e=>{setDeadlineTrigger(e.target.value);setDeadlineHumanConfirmed(false);}} maxLength={300} placeholder="Ej. notificación válida, publicación o intimación" className="w-full border border-[#D1D5DB] rounded-md px-3 py-2 text-sm"/>
+              </label>
+              <label className="flex items-start gap-2 text-xs text-[#4B5563]">
+                <input type="checkbox" checked={deadlineHumanConfirmed} onChange={e=>setDeadlineHumanConfirmed(e.target.checked)} className="mt-0.5"/>
+                Confirmo manualmente la fecha de inicio, el tipo de plazo, la norma invocada y el acto procesal que lo activa.
+              </label>
+              <p className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 p-2">La aplicación no verifica automáticamente la vigencia de la norma ni la validez de la notificación. Sin norma, fuente oficial y confirmación humana, el vencimiento se etiqueta NO COMPROBADO y no puede guardarse como plazo confirmado.</p>
+            </div>
 
             <div className="border-t border-[#E5E7EB] pt-3 space-y-2">
               <p className="text-xs font-semibold text-[#374151]">
@@ -550,6 +591,9 @@ export function CalculatorsView({
             </h2>
             {deadlineResult && (
               <div className="space-y-3">
+                <p className={deadlineResult.verificationStatus === "user_confirmed_pending_official_check" ? "text-[11px] text-amber-800 bg-amber-50 border border-amber-200 p-2" : "text-[11px] text-[#9E1B32] bg-[#FDF2F4] border border-[#F5C2CB] p-2"}>
+                  {deadlineResult.verificationStatus === "user_confirmed_pending_official_check" ? "Datos confirmados por el usuario; fuente oficial todavía pendiente de cotejo automático." : "NO COMPROBADO: falta norma, fuente oficial o confirmación humana."}
+                </p>
                 <div>
                   <p className="text-xs text-[#6B7280]">Último día del plazo</p>
                   <p className="mt-0.5 text-lg font-semibold text-[#162B4D] capitalize">
@@ -593,7 +637,8 @@ export function CalculatorsView({
               <button
                 type="button"
                 onClick={handleSave}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-[#162B4D] rounded-md cursor-pointer"
+                disabled={!canSaveDeadline}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-[#162B4D] rounded-md cursor-pointer disabled:opacity-40"
               >
                 <Save className="w-3.5 h-3.5" />
                 Guardar
