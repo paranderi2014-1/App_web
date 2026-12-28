@@ -364,6 +364,10 @@ export type LegalStatus =
   | "proyecto";
 
 export interface LegalCorpusItem {
+  verificationStatus?: NormativeStatus;
+  checkedAt?: string | null;
+  evidenceLevel?: "curated_index_only" | "official_document_checked";
+  verificationNote?: string;
   id: string;
   citation: string;
   title: string;

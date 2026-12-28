@@ -376,7 +376,15 @@ app.get("/api/health", (_req, res) => {
 });
 
 app.get("/api/corpus", (_req, res) => {
-  res.json({ items: PARAGUAY_LEGAL_CORPUS });
+  res.json({
+    items: PARAGUAY_LEGAL_CORPUS.map((item) => ({
+      ...item,
+      verificationStatus: "no_comprobada" as const,
+      checkedAt: null,
+      evidenceLevel: "curated_index_only" as const,
+      verificationNote: "Ficha auxiliar del corpus. No acredita cotejo individual, texto íntegro ni vigencia actual; verificar en BACN y Gaceta Oficial.",
+    })),
+  });
 });
 
 app.get("/api/legal/sources", (_req, res) => {
