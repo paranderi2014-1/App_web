@@ -176,6 +176,44 @@ export function classifySourceHierarchy(rawUrl: string): SourceHierarchy {
   }
 }
 
+export type LegalDocumentEvidenceType = "law_text" | "official_publication" | "jurisprudence" | "administrative_act" | "bill" | "institutional_notice" | "commentary" | "unknown";
+export interface SourceEvidenceContext { documentType?: LegalDocumentEvidenceType; issuingBody?: string; }
+/** REM-29: la autoridad depende del dominio, tipo documental y órgano emisor. */
+export function classifySourceEvidence(rawUrl: string, context: SourceEvidenceContext = {}): SourceHierarchy {
+  const domainLevel = classifySourceHierarchy(rawUrl);
+  if (domainLevel === "no_autorizada") return domainLevel;
+  let host = "", pathname = "";
+  try { const parsed = new URL(rawUrl); host = parsed.hostname.toLowerCase(); pathname = parsed.pathname.toLowerCase(); }
+  catch { return "no_autorizada"; }
+  const type = context.documentType ?? "unknown";
+  if (type === "bill" || type === "commentary") return "secundaria";
+  if (type === "jurisprudence") {
+    return (host === "csj.gov.py" || host.endsWith(".csj.gov.py")) &&
+      (pathname.includes("jurisprudencia") || pathname.includes("acuerdos-y-sentencias") || pathname.includes("documentojurisprudencia")) ? "primaria" : "secundaria";
+  }
+  if (type === "law_text" || type === "official_publication") {
+    const statutoryHosts = ["bacn.gov.py", "gacetaoficial.gov.py", "csj.gov.py"];
+    return statutoryHosts.some((domain) => host === domain || host.endsWith("." + domain)) ? "primaria" : "secundaria";
+  }
+  if (type === "administrative_act" && context.issuingBody?.trim()) {
+    const issuer = context.issuingBody.toLowerCase();
+    const expected = [
+      { names: ["tsje", "justicia electoral"], hosts: ["tsje.gov.py"] },
+      { names: ["dnit", "ingresos tributarios"], hosts: ["dnit.gov.py"] },
+      { names: ["dncp", "contrataciones publicas"], hosts: ["contrataciones.gov.py"] },
+      { names: ["mtess", "trabajo"], hosts: ["mtess.gov.py"] },
+      { names: ["csj", "corte suprema", "poder judicial"], hosts: ["csj.gov.py", "pj.gov.py"] },
+      { names: ["mic", "industria y comercio"], hosts: ["mic.gov.py"] },
+      { names: ["mef", "economia y finanzas"], hosts: ["mef.gov.py"] },
+      { names: ["mitic", "tecnologias de la informacion"], hosts: ["mitic.gov.py"] },
+    ];
+    const rule = expected.find((entry) => entry.names.some((name) => issuer.includes(name)));
+    if (rule && !rule.hosts.some((domain) => host === domain || host.endsWith("." + domain))) return "secundaria";
+  }
+  if (type === "institutional_notice" && host === "silpy.congreso.gov.py") return "secundaria";
+  return domainLevel;
+}
+
 export function selectPrioritySources(
   preferredIds: string[] = [],
   limit = 4

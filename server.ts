@@ -23,6 +23,7 @@ import { buildDocumentIndex, retrieveDocumentContext, type IndexedDocumentChunk 
 import { loadCaseChunks } from "./server/documentStore.ts";
 import {
   classifySourceHierarchy,
+  classifySourceEvidence,
   isOfficialParaguayLegalSource,
   OFFICIAL_PARAGUAY_SOURCE_CATALOG,
 } from "./server/legalSources.ts";
@@ -1321,9 +1322,10 @@ app.post("/api/research/web", requireAuth, researchLimiter, async (req, res) => 
     });
 
     const allSources = extractSources(interaction);
+    const evidenceType = focus === "jurisprudencia" ? "jurisprudence" : focus === "legislacion" ? "law_text" : "unknown";
     const sources = allSources
       .filter((source) => isOfficialParaguayLegalSource(source.url))
-      .map((source) => ({ ...source, hierarchy: classifySourceHierarchy(source.url) }));
+      .map((source) => ({ ...source, hierarchy: classifySourceEvidence(source.url, { documentType: evidenceType }) }));
     const excludedSourceCount = allSources.length - sources.length;
     const primarySourceCount = sources.filter((s) => s.hierarchy === "primaria").length;
     const secondarySourceCount = sources.filter((s) => s.hierarchy === "secundaria").length;
