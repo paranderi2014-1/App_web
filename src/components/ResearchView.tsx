@@ -6,6 +6,7 @@ import { formatShortDate } from "../utils/storage.ts";
 import { ConfirmDialog } from "./ConfirmDialog.tsx";
 import { ExportButtons } from "./ExportButtons.tsx";
 import { LegalTracePanel } from "./LegalTracePanel.tsx";
+import { DemandAnalysisView } from "./DemandAnalysisView.tsx";
 import { MarkdownContent } from "./MarkdownContent.tsx";
 
 interface ResearchViewProps {
@@ -34,7 +35,7 @@ export function ResearchView({
   capabilities,
   orgId,
 }: ResearchViewProps) {
-  const [tab, setTab] = useState<"web" | "deep" | "library">("web");
+  const [tab, setTab] = useState<"web" | "deep" | "library" | "demands">("web");
   const [webQuery, setWebQuery] = useState("");
   const [focus, setFocus] = useState("legislacion");
   const [webLoading, setWebLoading] = useState(false);
@@ -306,6 +307,7 @@ export function ResearchView({
             Investigación profunda {!deepEnabled ? "(desactivado)" : ""}
           </button>
           <button type="button" onClick={() => setTab("library")} className={`px-3.5 py-1.5 text-xs font-medium rounded-sm cursor-pointer ${tab==="library"?"bg-white text-[#111827]":"text-[#4B5563]"}`}>Biblioteca documental</button>
+          <button type="button" onClick={() => setTab("demands")} className={`px-3.5 py-1.5 text-xs font-medium rounded-sm cursor-pointer ${tab==="demands"?"bg-white text-[#111827]":"text-[#4B5563]"}`}>Análisis de demandas</button>
         </div>
       </div>
 
@@ -537,7 +539,7 @@ export function ResearchView({
             </div>
           )}
         </div>
-      ) : (
+      ) : tab === "library" ? (
         <div className="space-y-6">
           <div className="bg-white border border-[#E5E7EB] p-6 space-y-3">
             <h2 className="text-sm font-semibold text-[#111827]">Biblioteca jurídica paraguaya — búsqueda por artículo</h2>
@@ -567,6 +569,8 @@ export function ResearchView({
           </article>}
         </div>
       )}
+
+      {tab === "demands" && <DemandAnalysisView isAuthenticated={isAuthenticated} onRequireSignIn={onRequireSignIn} />}
 
       {/* Persisted Research History */}
       <section className="space-y-3 pt-4 border-t border-[#E5E7EB]">
