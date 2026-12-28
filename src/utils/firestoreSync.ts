@@ -1022,11 +1022,19 @@ export async function saveUserDraft(uid: string, draft: SavedDraft, orgId?: stri
     const versionEntries = (draft.versions || []).slice(-8).map((version) => ({
       ref: doc(db, `${path}/${id}/versions`, safeId(version.id, "dv")),
       value: {
-        ...version,
+        id: safeId(version.id, "dv"),
+        versionNumber: Math.max(1, Math.min(9999, Number(version.versionNumber || 1))),
+        title: clampStr(version.title, 200),
+        docType: clampStr(version.docType, 200),
+        city: clampStr(version.city, 120),
+        content: clampStr(version.content, 50000),
+        createdAt: clampStr(version.createdAt, 40),
+        createdByUid: clampStr(version.createdByUid, 128) || "local",
+        createdByEmail: clampStr(version.createdByEmail, 200),
+        changeSummary: clampStr(version.changeSummary, 500),
         ownerId: uid,
         orgId: resolvedOrg,
         draftId: id,
-        createdAt: version.createdAt,
       },
     }));
     await runTransaction(db, async (transaction) => {

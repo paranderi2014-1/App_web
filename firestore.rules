@@ -196,9 +196,40 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
+    function isValidDraftWorkflow(data) {
+      return isValidOptionalNumber(data, 'versionNumber', 0, 9999)
+        && (!('versions' in data) || (data.versions is list && data.versions.size() <= 8))
+        && (!('auditTrail' in data) || (data.auditTrail is list && data.auditTrail.size() <= 40))
+        && (!('reviewStatus' in data) || data.reviewStatus in ['draft', 'pending_approval', 'approved', 'changes_requested'])
+        && (!('approval' in data) || data.approval == null || (
+          data.approval is map
+          && data.approval.keys().hasOnly(['approvedAt', 'approvedByUid', 'approvedByEmail', 'approvedByName', 'professionalRegistration', 'declaration', 'versionNumber'])
+          && isValidString(data.approval.approvedAt, 1, 40)
+          && isValidString(data.approval.approvedByUid, 1, 128)
+          && isValidString(data.approval.approvedByEmail, 0, 200)
+          && isValidString(data.approval.approvedByName, 0, 200)
+          && isValidString(data.approval.professionalRegistration, 0, 120)
+          && isValidString(data.approval.declaration, 1, 1000)
+          && data.approval.versionNumber is number
+          && data.approval.versionNumber >= 0
+          && data.approval.versionNumber <= 9999
+          && data.approval.approvedByUid == request.auth.uid
+        ))
+        && (!('legalTrace' in data) || data.legalTrace == null || (data.legalTrace is map && data.legalTrace.size() <= 32))
+        && (!('sources' in data) || (data.sources is list && data.sources.size() <= 10))
+        && isValidOptionalString(data, 'sourceWarning', 1000)
+        && (data.get('reviewStatus', 'draft') != 'approved'
+          || (data.get('approval', null) is map
+            && data.approval.versionNumber == data.get('versionNumber', 0)));
+    }
+
     function isValidLegalDraft(data) {
       return data.keys().hasAll(['ownerId', 'orgId', 'title', 'docType', 'city', 'content', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['ownerId', 'orgId', 'title', 'docType', 'city', 'content', 'model', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'ownerId', 'orgId', 'title', 'docType', 'city', 'content', 'model',
+          'versionNumber', 'versions', 'reviewStatus', 'auditTrail', 'approval',
+          'legalTrace', 'sources', 'sourceWarning', 'createdAt', 'updatedAt'
+        ])
         && isValidId(data.ownerId)
         && data.ownerId == request.auth.uid
         && isValidId(data.orgId)
@@ -207,8 +238,38 @@ service cloud.firestore {
         && isValidString(data.city, 1, 120)
         && isValidString(data.content, 1, 50000)
         && isValidOptionalString(data, 'model', 80)
+        && isValidDraftWorkflow(data)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
+    }
+
+    function isValidDraftVersion(data) {
+      return data.keys().hasAll([
+          'id', 'versionNumber', 'title', 'docType', 'city', 'content',
+          'createdAt', 'createdByUid', 'createdByEmail', 'changeSummary',
+          'ownerId', 'orgId', 'draftId'
+        ])
+        && data.keys().hasOnly([
+          'id', 'versionNumber', 'title', 'docType', 'city', 'content',
+          'createdAt', 'createdByUid', 'createdByEmail', 'changeSummary',
+          'ownerId', 'orgId', 'draftId'
+        ])
+        && isValidId(data.id)
+        && data.versionNumber is number
+        && data.versionNumber >= 1
+        && data.versionNumber <= 9999
+        && isValidString(data.title, 1, 200)
+        && isValidString(data.docType, 1, 200)
+        && isValidString(data.city, 1, 120)
+        && isValidString(data.content, 0, 50000)
+        && isValidString(data.createdAt, 1, 40)
+        && isValidString(data.createdByUid, 1, 128)
+        && isValidString(data.createdByEmail, 0, 200)
+        && isValidString(data.changeSummary, 0, 500)
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && isValidId(data.orgId)
+        && isValidId(data.draftId);
     }
 
     function isValidCustomCorpusItem(data) {
@@ -419,8 +480,29 @@ service cloud.firestore {
         && incoming().orgId == existing().orgId
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'docType', 'city', 'content', 'model', 'updatedAt']);
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'docType', 'city', 'content', 'model', 'updatedAt',
+          'versionNumber', 'versions', 'reviewStatus', 'auditTrail',
+          'approval', 'legalTrace', 'sources', 'sourceWarning'
+        ]);
       allow delete: if isOwner(userId) && isValidId(draftId);
+
+      match /versions/{versionId} {
+        allow get: if isOwner(userId) && isValidId(draftId) && isValidId(versionId);
+        allow list: if isOwner(userId) && isValidId(draftId);
+        allow create: if isOwner(userId)
+          && isValidId(draftId)
+          && isValidId(versionId)
+          && isValidDraftVersion(incoming())
+          && incoming().id == versionId
+          && incoming().ownerId == userId
+          && incoming().draftId == draftId
+          && existsAfter(/databases/$(database)/documents/users/$(userId)/drafts/$(draftId))
+          && getAfter(/databases/$(database)/documents/users/$(userId)/drafts/$(draftId)).data.ownerId == request.auth.uid
+          && incoming().orgId == getAfter(/databases/$(database)/documents/users/$(userId)/drafts/$(draftId)).data.orgId;
+        allow update: if false;
+        allow delete: if isOwner(userId) && isValidId(draftId) && isValidId(versionId);
+      }
     }
 
     match /users/{userId}/corpus/{corpusId} {

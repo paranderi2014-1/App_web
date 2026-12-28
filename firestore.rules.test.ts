@@ -115,6 +115,82 @@ test("user A can CRUD own profile, draft, research, and calculation; user B is s
   await assertSucceeds(deleteDoc(draftRefA));
 });
 
+test("draft workflow metadata and immutable version subcollection are owner-scoped", async () => {
+  const dbA = ctxA().firestore();
+  const dbB = ctxB().firestore();
+  const draftRef = doc(dbA, `users/${USER_A}/drafts/workflow1`);
+  const versionRef = doc(dbA, `users/${USER_A}/drafts/workflow1/versions/dv-1`);
+  const batch = writeBatch(dbA);
+
+  batch.set(draftRef, {
+    ownerId: USER_A,
+    orgId: `personal_${USER_A}`,
+    title: "Demanda civil",
+    docType: "Demanda ordinaria",
+    city: "Asunción",
+    content: "Contenido del borrador",
+    versionNumber: 1,
+    versions: [{
+      id: "dv-1",
+      versionNumber: 1,
+      title: "Demanda civil",
+      docType: "Demanda ordinaria",
+      city: "Asunción",
+      content: "Contenido del borrador",
+      createdAt: new Date().toISOString(),
+      createdByUid: "local",
+      createdByEmail: "",
+      changeSummary: "Versión inicial",
+    }],
+    reviewStatus: "draft",
+    auditTrail: [{
+      id: "da-1",
+      action: "created",
+      actorUid: "local",
+      actorEmail: "",
+      details: "Creación inicial",
+      createdAt: new Date().toISOString(),
+    }],
+    legalTrace: { policyVersion: "v1" },
+    sources: [{ url: "https://www.bacn.gov.py/leyes-paraguayas" }],
+    sourceWarning: "",
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
+  batch.set(versionRef, {
+    id: "dv-1",
+    versionNumber: 1,
+    title: "Demanda civil",
+    docType: "Demanda ordinaria",
+    city: "Asunción",
+    content: "Contenido del borrador",
+    createdAt: new Date().toISOString(),
+    createdByUid: "local",
+    createdByEmail: "",
+    changeSummary: "Versión inicial",
+    ownerId: USER_A,
+    orgId: `personal_${USER_A}`,
+    draftId: "workflow1",
+  });
+  await assertSucceeds(batch.commit());
+
+  await assertFails(getDoc(doc(dbB, `users/${USER_A}/drafts/workflow1/versions/dv-1`)));
+  await assertFails(updateDoc(versionRef, { changeSummary: "Alterada" }));
+  await assertFails(updateDoc(draftRef, {
+    reviewStatus: "approved",
+    approval: {
+      approvedAt: new Date().toISOString(),
+      approvedByUid: USER_B,
+      approvedByEmail: "b@estudio.py",
+      approvedByName: "Usuario B",
+      professionalRegistration: "42.293",
+      declaration: "Aprobación",
+      versionNumber: 1,
+    },
+    updatedAt: serverTimestamp(),
+  }));
+});
+
 test("atomic chat + message creation succeeds via batch and blocks orphan messages", async () => {
   const dbA = ctxA().firestore();
   const chatRef = doc(dbA, `users/${USER_A}/chats/chat1`);
