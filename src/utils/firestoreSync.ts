@@ -5,6 +5,7 @@ import {
   documentId,
   getDoc,
   getDocs,
+  getDocsFromServer,
   increment,
   limit,
   onSnapshot,
@@ -1093,7 +1094,20 @@ export async function saveUserDraft(uid: string, draft: SavedDraft, orgId?: stri
 export async function deleteUserDraft(uid: string, draftId: string): Promise<void> {
   const id = safeId(draftId, "dr");
   const path = `users/${uid}/drafts`;
+  const versionsPath = `${path}/${id}/versions`;
   try {
+    const versionsRef = collection(db, versionsPath);
+    while (true) {
+      const page = await withRetry(() =>
+        getDocsFromServer(query(versionsRef, limit(400)))
+      );
+      if (page.empty) break;
+
+      const batch = writeBatch(db);
+      page.docs.forEach((version) => batch.delete(version.ref));
+      await withRetry(() => batch.commit());
+    }
+
     await withRetry(() => deleteDoc(doc(db, path, id)));
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, `${path}/${id}`);
