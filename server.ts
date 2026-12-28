@@ -135,6 +135,24 @@ const upload = multer({
   },
 });
 
+function uploadDocumentFile(req: Request, res: Response, next: NextFunction): void {
+  upload.single("file")(req, res, (err: any) => {
+    if (err?.code === "LIMIT_FIELD_VALUE" || err?.code === "LIMIT_FIELD_COUNT") {
+      res.status(413).json({ error: "Los campos enviados superan el límite permitido para la consulta documental.", code: "DOCUMENT_FORM_TOO_LARGE" });
+      return;
+    }
+    if (err?.code === "LIMIT_FILE_SIZE") {
+      res.status(413).json({ error: "El archivo supera el tamaño máximo permitido de 20 MB.", code: "DOCUMENT_FILE_TOO_LARGE" });
+      return;
+    }
+    if (err) {
+      res.status(400).json({ error: "No se pudo procesar el formulario documental.", code: "DOCUMENT_FORM_INVALID" });
+      return;
+    }
+    next();
+  });
+}
+
 // Cache embeddings for base statutory corpus
 let corpusEmbeddingCache: Array<{ id: string; vector: number[] }> | null = null;
 
@@ -910,7 +928,7 @@ app.post(
   "/api/documents/ask",
   requireAuth,
   standardAiLimiter,
-  upload.single("file"),
+  uploadDocumentFile,
   async (req, res) => {
     const file = req.file;
     const question =
