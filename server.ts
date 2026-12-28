@@ -30,6 +30,7 @@ import { getLegalLibraryDocument, searchLegalLibrary } from "./server/legalLibra
 import { defaultLegalStore } from "./server/legalCache.ts";
 import { checkCatalogHealth } from "./server/legalConnectors.ts";
 import { verifyJurisprudenceRecord } from "./server/legalJurisprudence.ts";
+import { LEGAL_AGENT_CONTRACTS } from "./server/agentContract.ts";
 import { listLegalMonitorEvents, reviewLegalMonitorEvent, runLegalMonitor } from "./server/legalMonitor.ts";
 import {
   buildLegalSafetyRulesBlock,
@@ -372,6 +373,10 @@ function sendPaidDisabled(res: Response, featureLabel: string): void {
 // ---------------------------------------------------------------------------
 // Public read-only endpoints (non-AI, static metadata)
 // ---------------------------------------------------------------------------
+app.get("/api/agents/catalog", requireAuth, standardAiLimiter, (_req, res) => {
+  res.json({ agents: LEGAL_AGENT_CONTRACTS, implementedCount: LEGAL_AGENT_CONTRACTS.length, plannedCount: 0, notice: "Catálogo de contratos de agentes piloto conectados a rutas existentes. No representa 54 agentes ni capacidades no implementadas." });
+});
+
 app.get("/api/health", (_req, res) => {
   res.json({ ok: true, timestamp: new Date().toISOString() });
 });
