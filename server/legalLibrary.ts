@@ -5,7 +5,14 @@ type LegalDocument={id:string;kind:string;citation:string;title:string;officialS
 type LegalLibraryData={coverageStatus:string;coverageNote:string;verificationPolicy:string;documents:LegalDocument[];amendments:LegalDocument[];cases:LegalDocument[]};
 const DATA_PATH=path.resolve(process.cwd(),"data/legal/paraguay-cpc-1337-1988.json");
 let cachedData:LegalLibraryData|null=null;
-function loadData():LegalLibraryData{if(cachedData)return cachedData;cachedData=JSON.parse(fs.readFileSync(DATA_PATH,"utf8")) as LegalLibraryData;return cachedData;}
+function loadData():LegalLibraryData{
+ if(cachedData)return cachedData;
+ const parsed=JSON.parse(fs.readFileSync(DATA_PATH,"utf8")) as LegalLibraryData;
+ if(parsed.coverageStatus!=="PARTIAL"||!Array.isArray(parsed.documents)||!Array.isArray(parsed.amendments)||!Array.isArray(parsed.cases)){
+  throw new Error("La biblioteca piloto requiere estructura PARTIAL y versiones separadas; no se admite consolidación implícita.");
+ }
+ cachedData=parsed;return cachedData;
+}
 function normalize(value:string):string{return value.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase();}
 export function getLegalLibraryDocument(id:string):LegalDocument|null{const d=loadData();return [...d.documents,...d.amendments,...d.cases].find(x=>x.id===id)??null;}
 export function searchLegalLibrary(query:string,limit=20){
@@ -23,5 +30,5 @@ export function searchLegalLibrary(query:string,limit=20){
   for(const c of d.cases){const h=normalize(`${c.title} ${c.text??""}`),s=terms.reduce((v,t)=>v+(h.includes(t)?1:0),0);if(s>0)hits.push({id:c.id,kind:"case_law",citation:c.title,title:c.title,date:c.date,court:c.court,text:(c.text??"").slice(0,6000),sourceUrl:c.officialSourceUrl,verificationStatus:c.verificationStatus,textQuality:c.textQuality,citationWarning:c.citationWarning,score:s});}
  }
  hits.sort((a,b)=>Number(b.score)-Number(a.score));
- return{query:clean,coverageStatus:d.coverageStatus,coverageNote:d.coverageNote,verificationPolicy:d.verificationPolicy,hitCount:hits.length,hits:hits.slice(0,Math.max(1,Math.min(limit,25)))};
+ return{query:clean,coverageStatus:"PARTIAL",coverageNote:d.coverageNote,verificationPolicy:d.verificationPolicy,baseTextRole:d.baseTextRole??"ORIGINAL_TEXT_NOT_CONSOLIDATED",amendmentsStoredSeparately:true,consolidatedTextAvailable:false,versionHandlingNote:d.versionHandlingNote??"Texto base y modificatorias se mantienen separados; no se ofrece texto consolidado.",hitCount:hits.length,hits:hits.slice(0,Math.max(1,Math.min(limit,25)))};
 }

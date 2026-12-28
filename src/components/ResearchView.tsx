@@ -545,7 +545,7 @@ export function ResearchView({
         <div className="space-y-6">
           <div className="bg-white border border-[#E5E7EB] p-6 space-y-3">
             <h2 className="text-sm font-semibold text-[#111827]">Biblioteca jurídica paraguaya — búsqueda por artículo</h2>
-            <p className="text-xs text-[#6B7280]">Corpus piloto: Código Procesal Civil, Ley N.º 1.337/1988, tres leyes modificatorias, derogación del artículo 701 por Ley N.º 7424/2025 y un fallo CSJ. Cobertura parcial; no equivale a una consolidación integral.</p>
+            <p className="text-xs text-[#6B7280]">Corpus piloto PARTIAL: Código Procesal Civil, texto base separado de leyes modificatorias/derogatorias y un fallo CSJ. No genera texto consolidado; cada modificación se coteja individualmente con BACN y Gaceta Oficial.</p>
             <form onSubmit={(e)=>void runLibrarySearch(e)} className="flex flex-col sm:flex-row gap-2">
               <input value={libraryQuery} onChange={(e)=>setLibraryQuery(e.target.value)} placeholder="Ej. artículo 173, acción autónoma de nulidad, artículo 701" className="flex-1 border border-[#D1D5DB] rounded-md px-3.5 py-2.5 text-sm"/>
               <button type="submit" disabled={libraryLoading||!libraryQuery.trim()} className="px-5 py-2 text-sm font-medium text-white bg-[#162B4D] disabled:opacity-50 rounded-md">{libraryLoading?"Buscando...":"Buscar en biblioteca"}</button>
