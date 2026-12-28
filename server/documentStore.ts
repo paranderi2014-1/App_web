@@ -33,6 +33,7 @@ export async function loadCaseChunks(
   token: string,
   uid: string,
   documentIds: string[],
+  expectedOrgId: string,
   projectId: string,
   databaseId: string,
   fetchImpl: typeof fetch = fetch
@@ -52,7 +53,7 @@ export async function loadCaseChunks(
     if (!response.ok) fail("Firestore no está disponible para recuperar el expediente.", 503, "DOCUMENT_STORE_UNAVAILABLE");
     const doc = await response.json() as FirestoreDocument;
     const fields = doc.fields ?? {};
-    if (valueString(fields.ownerId) !== uid) fail("La titularidad del documento no pudo verificarse.", 403, "DOCUMENT_FORBIDDEN");
+    if (valueString(fields.ownerId) !== uid || valueString(fields.orgId) !== expectedOrgId) fail("El documento no pertenece al usuario y organización autenticados.", 403, "DOCUMENT_FORBIDDEN");
     const caseFields = fields.caseMetadata?.mapValue?.fields ?? {};
     documents.push({ id, fileName: valueString(fields.fileName) || id, caseNumber: valueString(caseFields.caseNumber).trim() });
   }

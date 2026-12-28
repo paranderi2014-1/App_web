@@ -956,7 +956,7 @@ app.post(
           return;
         }
         documentChunks = await loadCaseChunks(
-          token, uid, documentIds as string[], getFirebaseProjectId(), getFirestoreDatabaseId()
+          token, uid, documentIds as string[], req.authUser.orgId, getFirebaseProjectId(), getFirestoreDatabaseId()
         );
       } catch (err: any) {
         res.status(Number(err?.status) || 503).json({
