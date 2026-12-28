@@ -390,6 +390,26 @@ export function AccountView({
           >
             Iniciar sesión con Google
           </button>
+          {localSummary.total > 0 && (
+            <div role="note" className="border border-[#F3D19C] bg-[#FFFBEB] p-4 space-y-2 rounded-md">
+              <p className="text-sm font-semibold text-[#92400E]">Datos guardados en este dispositivo</p>
+              <p className="text-xs leading-relaxed text-[#78350F]">
+                Estás usando LexIA en modo invitado. Hay {localSummary.total} registros locales
+                ({localSummary.chats} chats, {localSummary.docs} expedientes, {localSummary.drafts} borradores y {localSummary.corpus} notas).
+                Estos datos no están sincronizados con la nube. Exporta o migra lo que necesites antes de eliminarlos.
+              </p>
+              <p className="text-[11px] text-[#78350F]">
+                La cola de sincronización pendiente se conserva por separado y no se elimina con esta acción.
+              </p>
+              <button
+                type="button"
+                onClick={() => setClearLocalOpen(true)}
+                className="px-3 py-2 text-xs font-medium text-[#92400E] border border-[#D97706] hover:bg-[#FEF3C7] rounded-md cursor-pointer"
+              >
+                Eliminar datos locales de este dispositivo
+              </button>
+            </div>
+          )}
         </section>
       ) : (
         <>
@@ -830,7 +850,7 @@ export function AccountView({
       <ConfirmDialog
         open={clearLocalOpen}
         title="¿Eliminar copia local de este navegador?"
-        description="Haz esto únicamente después de verificar que la migración hacia la nube finalizó correctamente sin registros fallidos."
+        description="Se eliminarán los chats, expedientes, borradores, notas semánticas y el estado de migración guardados localmente en este navegador. Exporta o migra antes los datos que quieras conservar. La cola de sincronización pendiente no se elimina con esta acción."
         confirmLabel="Limpiar copia local"
         onConfirm={() => {
           clearAllGuestLocalData();
