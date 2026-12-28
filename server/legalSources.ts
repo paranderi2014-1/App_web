@@ -146,38 +146,6 @@ const PRIMARY_HOSTS = [
   "jem.gov.py", "mic.gov.py", "mitic.gov.py", "mspbs.gov.py", "mre.gov.py",
 ];
 
-const PRIMARY_HOSTS = [
-  "bacn.gov.py",
-  "gacetaoficial.gov.py",
-  "csj.gov.py",
-  "pj.gov.py",
-  "presidencia.gov.py",
-  "dnit.gov.py",
-  "dncp.gov.py",
-  "mtess.gov.py",
-  "bcp.gov.py",
-  "mef.gov.py",
-  "tsje.gov.py",
-  "contraloria.gov.py",
-  "ministeriopublico.gov.py",
-  "defensoriapublica.gov.py",
-  "tsje.gov.py",
-  "dnit.gov.py",
-  "contrataciones.gov.py",
-  "mtess.gov.py",
-  "minna.gov.py",
-  "mujer.gov.py",
-  "mdp.gov.py",
-  "cm.gov.py",
-  "jem.gov.py",
-  "mic.gov.py",
-  "mitic.gov.py",
-  "mef.gov.py",
-  "mspbs.gov.py",
-  "mre.gov.py",
-  "mic.gov.py",
-];
-
 export function isOfficialParaguayLegalSource(rawUrl: string): boolean {
   try {
     const url = new URL(rawUrl);
