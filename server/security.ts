@@ -18,18 +18,54 @@ export interface RateLimitConfig {
   windowMs: number;
 }
 
-const rateBuckets = new Map<string, BucketEntry>();
+export interface RateLimitStore {
+  check(key: string, max: number, windowMs: number, now?: number): {
+    allowed: boolean;
+    retryAfterSec: number;
+  };
+  cleanup(now?: number): void;
+  reset(): void;
+}
 
-// Periodic cleanup every 5 minutes to avoid unbounded memory growth
-setInterval(() => {
-  const now = Date.now();
-  for (const [key, entry] of rateBuckets.entries()) {
-    entry.timestamps = entry.timestamps.filter((t) => now - t < 60 * 60 * 1000);
-    if (entry.timestamps.length === 0) {
-      rateBuckets.delete(key);
+class InMemoryRateLimitStore implements RateLimitStore {
+  private readonly buckets = new Map<string, BucketEntry>();
+
+  check(key: string, max: number, windowMs: number, now = Date.now()): {
+    allowed: boolean;
+    retryAfterSec: number;
+  } {
+    const entry = this.buckets.get(key) ?? { timestamps: [] };
+    const cutoff = now - windowMs;
+    entry.timestamps = entry.timestamps.filter((timestamp) => timestamp > cutoff);
+
+    if (entry.timestamps.length >= max) {
+      const oldest = entry.timestamps[0] ?? now;
+      const retryAfterSec = Math.max(1, Math.ceil((oldest + windowMs - now) / 1000));
+      this.buckets.set(key, entry);
+      return { allowed: false, retryAfterSec };
+    }
+
+    entry.timestamps.push(now);
+    this.buckets.set(key, entry);
+    return { allowed: true, retryAfterSec: 0 };
+  }
+
+  cleanup(now = Date.now()): void {
+    for (const [key, entry] of this.buckets.entries()) {
+      entry.timestamps = entry.timestamps.filter((timestamp) => now - timestamp < 60 * 60 * 1000);
+      if (entry.timestamps.length === 0) this.buckets.delete(key);
     }
   }
-}, 5 * 60 * 1000).unref();
+
+  reset(): void {
+    this.buckets.clear();
+  }
+}
+
+export const defaultRateLimitStore: RateLimitStore = new InMemoryRateLimitStore();
+
+// Periodic cleanup every 5 minutes to avoid unbounded memory growth.
+setInterval(() => defaultRateLimitStore.cleanup(), 5 * 60 * 1000).unref();
 
 export function getClientIp(req: Request | http.IncomingMessage): string {
   const expressReq = req as Request;
@@ -48,20 +84,7 @@ export function checkSlidingLimit(key: string, max: number, windowMs: number, no
   allowed: boolean;
   retryAfterSec: number;
 } {
-  const entry = rateBuckets.get(key) ?? { timestamps: [] };
-  const cutoff = now - windowMs;
-  entry.timestamps = entry.timestamps.filter((t) => t > cutoff);
-
-  if (entry.timestamps.length >= max) {
-    const oldest = entry.timestamps[0] ?? now;
-    const retryAfterSec = Math.max(1, Math.ceil((oldest + windowMs - now) / 1000));
-    rateBuckets.set(key, entry);
-    return { allowed: false, retryAfterSec };
-  }
-
-  entry.timestamps.push(now);
-  rateBuckets.set(key, entry);
-  return { allowed: true, retryAfterSec: 0 };
+  return defaultRateLimitStore.check(key, max, windowMs, now);
 }
 
 export function createRateLimiter(cfg: RateLimitConfig) {
@@ -94,7 +117,7 @@ export function createRateLimiter(cfg: RateLimitConfig) {
 }
 
 export function resetRateLimitsForTest(): void {
-  rateBuckets.clear();
+  defaultRateLimitStore.reset();
 }
 
 // ---------------------------------------------------------------------------
@@ -162,28 +185,47 @@ interface ResearchOwnerRecord {
   createdAt: number;
 }
 
-const researchOwners = new Map<string, ResearchOwnerRecord>();
 const RESEARCH_TTL_MS = 24 * 60 * 60 * 1000;
 
-export function registerResearchOwner(interactionId: string, uid: string, orgId: string): void {
-  const now = Date.now();
-  // Clean stale entries
-  for (const [id, rec] of researchOwners.entries()) {
-    if (now - rec.createdAt > RESEARCH_TTL_MS) {
-      researchOwners.delete(id);
+export interface ResearchOwnerStore {
+  register(interactionId: string, uid: string, orgId: string, now?: number): void;
+  verify(interactionId: string, uid: string, orgId: string, now?: number): boolean;
+  cleanup(now?: number): void;
+}
+
+class InMemoryResearchOwnerStore implements ResearchOwnerStore {
+  private readonly owners = new Map<string, ResearchOwnerRecord>();
+
+  register(interactionId: string, uid: string, orgId: string, now = Date.now()): void {
+    this.cleanup(now);
+    this.owners.set(interactionId, { uid, orgId, createdAt: now });
+  }
+
+  verify(interactionId: string, uid: string, orgId: string, now = Date.now()): boolean {
+    const record = this.owners.get(interactionId);
+    if (!record) return false;
+    if (now - record.createdAt > RESEARCH_TTL_MS) {
+      this.owners.delete(interactionId);
+      return false;
+    }
+    return record.uid === uid && record.orgId === orgId;
+  }
+
+  cleanup(now = Date.now()): void {
+    for (const [id, record] of this.owners.entries()) {
+      if (now - record.createdAt > RESEARCH_TTL_MS) this.owners.delete(id);
     }
   }
-  researchOwners.set(interactionId, { uid, orgId, createdAt: now });
+}
+
+export const defaultResearchOwnerStore: ResearchOwnerStore = new InMemoryResearchOwnerStore();
+
+export function registerResearchOwner(interactionId: string, uid: string, orgId: string): void {
+  defaultResearchOwnerStore.register(interactionId, uid, orgId);
 }
 
 export function verifyResearchOwner(interactionId: string, uid: string, orgId: string): boolean {
-  const rec = researchOwners.get(interactionId);
-  if (!rec) return false;
-  if (Date.now() - rec.createdAt > RESEARCH_TTL_MS) {
-    researchOwners.delete(interactionId);
-    return false;
-  }
-  return rec.uid === uid && rec.orgId === orgId;
+  return defaultResearchOwnerStore.verify(interactionId, uid, orgId);
 }
 
 // ---------------------------------------------------------------------------
