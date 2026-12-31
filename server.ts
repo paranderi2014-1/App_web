@@ -80,6 +80,9 @@ const isProduction = process.env.NODE_ENV === "production";
 const requireExternalDocumentAi = createPrivateDocumentAiGuard(
   process.env.ALLOW_EXTERNAL_DOCUMENT_AI === "true"
 );
+const requireExternalAi = createPrivateDocumentAiGuard(
+  process.env.ALLOW_EXTERNAL_AI_PROCESSING === "true"
+);
 
 const PAID_MODEL_IDS = new Set([
   "gemini-4-carbon",
@@ -413,7 +416,7 @@ app.get("/api/legal/sources", (_req, res) => {
   });
 });
 
-app.post("/api/legal/sources/probe", requireAuth, researchLimiter, async (req, res) => {
+app.post("/api/legal/sources/probe", requireAuth, requireExternalAi, researchLimiter, async (req, res) => {
   const parsed = z.object({ forceRefresh: z.boolean().optional().default(false) }).safeParse(req.body ?? {});
   if (!parsed.success) {
     res.status(400).json({ error: "Parámetros de verificación inválidos.", code: "VALIDATION_ERROR" });
@@ -440,7 +443,7 @@ app.post("/api/legal/sources/probe", requireAuth, researchLimiter, async (req, r
 
 
 /** REM-25: ficha jurisprudencial; solo eleva a verificada si coincide con evidencia íntegra del portal CSJ. */
-app.post("/api/legal/jurisprudence/verify", requireAuth, researchLimiter, async (req, res) => {
+app.post("/api/legal/jurisprudence/verify", requireAuth, requireExternalAi, researchLimiter, async (req, res) => {
   const parsed = z.object({
     chamber: z.string().trim().min(2).max(160),
     agreementAndSentence: z.string().trim().min(2).max(100),
@@ -458,7 +461,7 @@ app.post("/api/legal/jurisprudence/verify", requireAuth, researchLimiter, async 
   }
 });
 
-app.post("/api/legal/verify", requireAuth, researchLimiter, async (req, res) => {
+app.post("/api/legal/verify", requireAuth, requireExternalAi, researchLimiter, async (req, res) => {
   const parsed = z
     .object({
       query: z.string().trim().min(2).max(1200).optional(),
@@ -552,7 +555,7 @@ app.get("/api/capabilities", (_req, res) => {
         : ["gemini-helium", "gemini-3.5-flash-lite"],
       deepResearch: paid,
       imageGeneration: paid,
-      liveVoice: process.env.ALLOW_EXTERNAL_DOCUMENT_AI === "true",
+      liveVoice: process.env.ALLOW_EXTERNAL_AI_PROCESSING === "true",
       semanticSearch: process.env.ALLOW_EXTERNAL_DOCUMENT_AI === "true",
     },
   });
@@ -563,7 +566,7 @@ app.get("/api/capabilities", (_req, res) => {
 // ---------------------------------------------------------------------------
 
 // 1. Multi-turn streaming legal chatbot
-app.post("/api/chat", requireAuth, requireExternalDocumentAi, standardAiLimiter, async (req, res) => {
+app.post("/api/chat", requireAuth, requireExternalAi, standardAiLimiter, async (req, res) => {
   const parsed = ChatRequestSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({
@@ -706,7 +709,7 @@ app.post("/api/chat", requireAuth, requireExternalDocumentAi, standardAiLimiter,
 });
 
 // 2. Low-latency quick assistant (gemini-3.5-flash-lite)
-app.post("/api/quick", requireAuth, requireExternalDocumentAi, standardAiLimiter, async (req, res) => {
+app.post("/api/quick", requireAuth, requireExternalAi, standardAiLimiter, async (req, res) => {
   const parsed = QuickRequestSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({
@@ -1284,7 +1287,7 @@ app.get("/api/legal/library/documents/:id",requireAuth,standardAiLimiter,(req,re
 });
 
 // 5B. Web-grounded legal research
-app.post("/api/research/web", requireAuth, requireExternalDocumentAi, researchLimiter, async (req, res) => {
+app.post("/api/research/web", requireAuth, requireExternalAi, researchLimiter, async (req, res) => {
   const parsed = WebResearchRequestSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({
@@ -1460,7 +1463,7 @@ app.post("/api/demands/analyze", requireAuth, requireExternalDocumentAi, heavyAi
 app.get("/api/legal/monitor", requireAuth, standardAiLimiter, (req, res) => {
   res.json({ events: listLegalMonitorEvents(req.authUser!.uid), scheduled: false, notice: "El monitoreo programado permanece diferido. Los cambios detectados requieren revisión humana y cotejo del documento oficial." });
 });
-app.post("/api/legal/monitor/run", requireAuth, researchLimiter, async (req, res) => {
+app.post("/api/legal/monitor/run", requireAuth, requireExternalAi, researchLimiter, async (req, res) => {
   try {
     const result = await runLegalMonitor(req.authUser!.uid);
     res.json({ ...result, scheduled: false, notice: "La detección de cambios no equivale a modificación, derogación ni cambio de vigencia. Cada alerta queda pendiente de revisión profesional." });
@@ -1477,7 +1480,7 @@ app.post("/api/legal/monitor/:id/review", requireAuth, standardAiLimiter, (req, 
 });
 
 // 5B. Autonomous Deep Research Agent (owner-bound & gated when paid models disabled)
-app.post("/api/research/deep", requireAuth, researchLimiter, async (req, res) => {
+app.post("/api/research/deep", requireAuth, requireExternalAi, researchLimiter, async (req, res) => {
   if (!paidModelsEnabled()) {
     sendPaidDisabled(res, "La investigación profunda autónoma (deep-research-preview-04-2026)");
     return;
@@ -1724,7 +1727,7 @@ app.post(
 );
 
 // 7. Legal image & diagram generation (gated when paid models disabled)
-app.post("/api/images/generate", requireAuth, heavyAiLimiter, async (req, res) => {
+app.post("/api/images/generate", requireAuth, requireExternalAi, heavyAiLimiter, async (req, res) => {
   if (!paidModelsEnabled()) {
     sendPaidDisabled(res, "El Estudio Visual Legal (gemini-nano-banana-3)");
     return;
@@ -1837,7 +1840,7 @@ server.on("upgrade", (request, socket, head) => {
   }
 
   // Voice and translation forward audio to an external AI provider. Fail closed.
-  if (process.env.ALLOW_EXTERNAL_DOCUMENT_AI !== "true") {
+  if (process.env.ALLOW_EXTERNAL_AI_PROCESSING !== "true") {
     socket.write("HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\n\r\n");
     socket.destroy();
     return;
