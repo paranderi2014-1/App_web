@@ -786,16 +786,28 @@ test("case workspace: legacy case IDs are stable and owner-scoped", () => { asse
 test("privacy integration: every external AI route is behind its global gate", () => {
   const source = fs.readFileSync(new URL("../server.ts", import.meta.url), "utf8");
   const routes = [
-    '/api/chat', '/api/quick', '/api/research/web', '/api/research/deep',
-    '/api/legal/sources/probe', '/api/legal/jurisprudence/verify',
-    '/api/legal/verify', '/api/legal/monitor/run', '/api/images/generate',
+    "/api/chat", "/api/quick", "/api/research/web", "/api/research/deep",
+    "/api/legal/sources/probe", "/api/legal/jurisprudence/verify",
+    "/api/legal/verify", "/api/legal/monitor/run", "/api/images/generate",
   ];
   for (const route of routes) {
-    const line = source.split("\n").find((entry) => entry.includes(route));
-    assert.ok(line?.includes("requireExternalAi"), `${route} must use the global external-AI privacy gate`);
+    const index = source.indexOf(route);
+    assert.ok(index >= 0, `Missing route ${route}`);
+    const context = source.slice(Math.max(0, index - 120), index + 500);
+    assert.ok(context.includes("requireExternalAi"), `${route} must use the global external-AI privacy gate`);
+  }
+  const documentRoutes = [
+    "/api/documents/analyze", "/api/documents/index", "/api/documents/reindex",
+    "/api/documents/ask", "/api/drafts/generate", "/api/demands/analyze",
+    "/api/search/semantic",
+  ];
+  for (const route of documentRoutes) {
+    const index = source.indexOf(route);
+    assert.ok(index >= 0, `Missing document route ${route}`);
+    const context = source.slice(Math.max(0, index - 120), index + 500);
+    assert.ok(context.includes("requireExternalDocumentAi"), `${route} must use the document privacy gate`);
   }
   assert.match(source, /ALLOW_EXTERNAL_AI_PROCESSING !== "true"/);
-  assert.match(source, /app\.post\("\/api\/documents\/analyze",[\s\S]*?requireExternalDocumentAi/);
 });
 test("case isolation integration: document retrieval and association never use case number", () => {
   const source = fs.readFileSync(new URL("../src/components/DocumentsView.tsx", import.meta.url), "utf8");
