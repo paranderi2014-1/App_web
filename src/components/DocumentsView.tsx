@@ -101,7 +101,7 @@ export function DocumentsView({
       void loadDocumentsByCaseNumber(uid, activeDoc.caseMetadata.caseNumber.trim())
         .then((related) => {
           const master = related.find((item) => item.mimeType === "application/x-lexia-case");
-          if (!cancelled && master?.caseMetadata) setCaseDraft(master.caseMetadata);
+          if (!cancelled && master?.caseMetadata) setCaseDraft({ ...master.caseMetadata, caseId: master.caseMetadata.caseId || `legacy-${master.id}` });
         })
         .catch(() => undefined);
     }
