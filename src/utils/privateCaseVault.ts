@@ -10,8 +10,14 @@ async function keyFor(db:IDBDatabase,allowCreate:boolean):Promise<CryptoKey>{
  if(count>0)throw new Error("RECOVERY_REQUIRED: existen datos cifrados pero falta la clave local. No se sobrescribió ningún registro. Restaura una copia de seguridad.");
  if(!allowCreate)throw new Error("La bóveda no tiene una clave de cifrado disponible.");
  const key=await crypto.subtle.generateKey({name:"AES-GCM",length:256},false,["encrypt","decrypt"]);
- await new Promise<void>((resolve,reject)=>{const tx=db.transaction("keys","readwrite");tx.objectStore("keys").put(key,"device");tx.oncomplete=()=>resolve();tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error||new Error("No se pudo guardar la clave."));});
- return key;
+ try {
+  await new Promise<void>((resolve,reject)=>{const tx=db.transaction("keys","readwrite");tx.objectStore("keys").add(key,"device");tx.oncomplete=()=>resolve();tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error||new Error("La clave ya fue inicializada en otra pestaña."));});
+  return key;
+ } catch {
+  const winner=await new Promise<CryptoKey|undefined>((resolve,reject)=>{const r=db.transaction("keys","readonly").objectStore("keys").get("device");r.onsuccess=()=>resolve(r.result as CryptoKey|undefined);r.onerror=()=>reject(r.error);});
+  if(winner)return winner;
+  throw new Error("No se pudo inicializar de forma segura la clave local.");
+ }
 }
 export async function savePrivateCaseRecord<T>(caseId:string,value:T):Promise<void>{
  if(!caseId.trim())throw new Error("ID de expediente inválido.");
