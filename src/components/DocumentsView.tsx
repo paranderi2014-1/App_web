@@ -507,7 +507,9 @@ export function DocumentsView({
       const updatedRecords = (related.length ? related : [targetRecord]).map((item) => ({ ...item, caseMetadata }));
       if (!updatedRecords.some((item) => item.id === targetRecord.id)) updatedRecords.push({ ...targetRecord, caseMetadata });
       for (const updatedDoc of updatedRecords) {
-        if (onPersistDoc) await onPersistDoc(updatedDoc);
+        // Count/audit the case-level save once; propagate linkage to sibling records
+        // without inflating the document-analysis usage metric.
+        if (updatedDoc.id === targetRecord.id && onPersistDoc) await onPersistDoc(updatedDoc);
         else if (uid) await saveUserDocument(uid, updatedDoc, orgId);
       }
       setCaseDraft(caseMetadata);
