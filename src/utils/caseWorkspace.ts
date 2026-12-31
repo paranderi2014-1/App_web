@@ -5,6 +5,7 @@ export function createStableLegacyCaseId(ownerId: string, recordId: string): str
  for(let i=0;i<input.length;i++){hash^=input.charCodeAt(i);hash=Math.imul(hash,16777619);}
  return `legacy-${(hash>>>0).toString(36)}`;
 }
+export async function hashDocumentText(text: string): Promise<string> { const digest=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(text)); return Array.from(new Uint8Array(digest)).map(v=>v.toString(16).padStart(2,"0")).join(""); }
 export function compareDocumentText(before:string,after:string):DocumentComparison {
  const a=before.replace(/\r\n/g,"\n").split("\n"),b=after.replace(/\r\n/g,"\n").split("\n");
  const as=new Set(a),bs=new Set(b); const added=b.filter((x,i)=>x.trim()&&!as.has(x)&&b.indexOf(x)===i);
@@ -12,12 +13,12 @@ export function compareDocumentText(before:string,after:string):DocumentComparis
  const unchanged=a.filter(x=>bs.has(x)).length; const total=Math.max(1,new Set([...a,...b]).size);
  return {added,removed,unchanged,similarity:Math.round(unchanged/total*100)};
 }
-function textFromXml(xml:string):string { const d=new DOMParser().parseFromString(xml,"application/xml"); return Array.from(d.getElementsByTagName("t")).map(n=>n.textContent||"").join(" "); }
+function textFromXml(xml:string):string { const d=new DOMParser().parseFromString(xml,"application/xml"); return Array.from(d.getElementsByTagNameNS("*","t")).map(n=>n.textContent||"").join(" "); }
 async function officeText(file:File,kind:"docx"|"xlsx"|"pptx"):Promise<string>{
  const zip=await JSZip.loadAsync(await file.arrayBuffer());
  if(kind==="docx"){const x=await zip.file("word/document.xml")?.async("text");if(!x)throw new Error("DOCX inválido: falta document.xml.");return textFromXml(x);}
  if(kind==="pptx"){const names=Object.keys(zip.files).filter(n=>/^ppt\/slides\/slide\d+\.xml$/.test(n)).sort();const out=[];for(const n of names){const x=await zip.file(n)?.async("text");if(x)out.push(textFromXml(x));}return out.join("\n");}
- const sharedXml=await zip.file("xl/sharedStrings.xml")?.async("text");const shared=sharedXml?Array.from(new DOMParser().parseFromString(sharedXml,"application/xml").getElementsByTagName("si")).map(si=>Array.from(si.getElementsByTagName("t")).map(t=>t.textContent||"").join("")):[];
+ const sharedXml=await zip.file("xl/sharedStrings.xml")?.async("text");const shared=sharedXml?Array.from(new DOMParser().parseFromString(sharedXml,"application/xml").getElementsByTagName("si")).map(si=>Array.from(si.getElementsByTagNameNS("*","t")).map(t=>t.textContent||"").join("")):[];
  const names=Object.keys(zip.files).filter(n=>/^xl\/worksheets\/sheet\d+\.xml$/.test(n)).sort();const out=[];
  for(const n of names){const x=await zip.file(n)?.async("text");if(!x)continue;const d=new DOMParser().parseFromString(x,"application/xml");out.push(Array.from(d.getElementsByTagName("row")).map(row=>Array.from(row.getElementsByTagName("c")).map(c=>{const v=c.getElementsByTagName("v")[0]?.textContent||"";return c.getAttribute("t")==="s"?(shared[Number(v)]||""):v;}).join(" | ")).join("\n"));}
  return out.join("\n\n");

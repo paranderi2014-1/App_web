@@ -1038,7 +1038,7 @@ export function DocumentsView({
                   </button>
                 </div>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                  <label className="text-xs text-[#4B5563]">N.º de expediente
+                  <label className="text-xs text-[#4B5563]">ID permanente: {caseDraft.caseId || `legacy-${activeDoc.id}`} · N.º de expediente
                     <input value={caseDraft.caseNumber} onChange={(e) => setCaseDraft((p) => ({ ...p, caseNumber: e.target.value }))} placeholder="Número / año" className="mt-1 w-full border border-[#D1D5DB] rounded-md px-3 py-2 text-sm text-[#111827]" />
                   </label>
                   <label className="text-xs text-[#4B5563]">Fuero / jurisdicción
