@@ -273,6 +273,51 @@ test("organization isolation blocks cross-org access and protects auditLogs immu
   await assertFails(deleteDoc(logRef));
 });
 
+
+test("caseId is accepted as stable case identity and bounded", async () => {
+  const dbA = ctxA().firestore();
+  const validRef = doc(dbA, `users/${USER_A}/documents/case_id_valid`);
+  await assertSucceeds(setDoc(validRef, {
+    ownerId: USER_A,
+    orgId: `personal_${USER_A}`,
+    fileName: "Expediente",
+    mimeType: "application/x-lexia-case",
+    sizeBytes: 0,
+    titulo: "Expediente",
+    tipoDocumento: "Expediente",
+    resumenEjecutivo: "Registro principal",
+    partes: [],
+    montosYPlazos: [],
+    normasAplicables: [],
+    recomendaciones: [],
+    fechasClave: [],
+    riesgosDetectados: [],
+    caseMetadata: { caseId: "case-uuid-123", caseNumber: "123/2026", status: "activo", tasks: [] },
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  }));
+  const invalidRef = doc(dbA, `users/${USER_A}/documents/case_id_invalid`);
+  await assertFails(setDoc(invalidRef, {
+    ownerId: USER_A,
+    orgId: `personal_${USER_A}`,
+    fileName: "Expediente",
+    mimeType: "application/x-lexia-case",
+    sizeBytes: 0,
+    titulo: "Expediente",
+    tipoDocumento: "Expediente",
+    resumenEjecutivo: "Registro principal",
+    partes: [],
+    montosYPlazos: [],
+    normasAplicables: [],
+    recomendaciones: [],
+    fechasClave: [],
+    riesgosDetectados: [],
+    caseMetadata: { caseId: "x".repeat(161), caseNumber: "124/2026", status: "activo", tasks: [] },
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  }));
+});
+
 test("oversized document array elements are rejected", async () => {
   const dbA = ctxA().firestore();
   await assertFails(
