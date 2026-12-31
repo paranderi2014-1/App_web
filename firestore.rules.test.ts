@@ -339,6 +339,23 @@ test("caseId cannot be changed after first assignment", async () => {
     updatedAt: serverTimestamp(),
   }));
 });
+test("user isolation: a second authenticated user cannot update another user's case", async () => {
+  const dbA = ctxA().firestore();
+  const ref = doc(dbA, `users/${USER_A}/documents/two_user_case`);
+  await assertSucceeds(setDoc(ref, {
+    ownerId: USER_A, orgId: `personal_${USER_A}`, fileName: "Expediente",
+    mimeType: "application/x-lexia-case", sizeBytes: 0, titulo: "Expediente",
+    tipoDocumento: "Expediente", resumenEjecutivo: "Registro principal",
+    partes: [], montosYPlazos: [], normasAplicables: [], recomendaciones: [],
+    fechasClave: [], riesgosDetectados: [],
+    caseMetadata: { caseId: "owner-a-case", caseNumber: "77/2026", status: "activo", tasks: [] },
+    createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+  }));
+  const dbB = ctxB().firestore();
+  await assertFails(updateDoc(doc(dbB, `users/${USER_A}/documents/two_user_case`), {
+    titulo: "Modificado por otro usuario", updatedAt: serverTimestamp(),
+  }));
+});
 test("oversized document array elements are rejected", async () => {
   const dbA = ctxA().firestore();
   await assertFails(
