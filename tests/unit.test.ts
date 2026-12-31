@@ -705,6 +705,58 @@ test("RAG: retrieves all 60 indexed chunks from a document", async () => {
   assert.equal(chunks.length, 60);
 });
 
+
+test("RAG: rejects documents with the same case number but different stable case IDs", async () => {
+  const { loadCaseChunks } = await import("../server/documentStore.ts");
+  const own = { ownerId: { stringValue: "u1" }, orgId: { stringValue: "o1" } };
+  const records: Record<string, any> = {
+    d1: { caseId: "case-a", caseNumber: "10/2026" },
+    d2: { caseId: "case-b", caseNumber: "10/2026" },
+  };
+  const fetchImpl: typeof fetch = async (input) => {
+    const url = String(input);
+    if (url.includes("/chunks")) return new Response(JSON.stringify({ documents: [] }));
+    const id = url.includes("/d1") ? "d1" : "d2";
+    const metadata = records[id];
+    return new Response(JSON.stringify({ fields: {
+      ...own,
+      caseMetadata: { mapValue: { fields: {
+        caseId: { stringValue: metadata.caseId },
+        caseNumber: { stringValue: metadata.caseNumber },
+      } } },
+    } }));
+  };
+  await assert.rejects(
+    loadCaseChunks("token", "u1", ["d1", "d2"], "o1", "project", "(default)", fetchImpl),
+    (error: any) => error.code === "CASE_DOCUMENTS_MISMATCH"
+  );
+});
+test("RAG: groups documents only by stable case ID, not by docket number", async () => {
+  const { loadCaseChunks } = await import("../server/documentStore.ts");
+  const own = { ownerId: { stringValue: "u1" }, orgId: { stringValue: "o1" } };
+  const records: Record<string, any> = {
+    d1: { caseId: "case-a", caseNumber: "10/2026" },
+    d2: { caseId: "case-a", caseNumber: "11/2026" },
+  };
+  const embedding = { arrayValue: { values: Array.from({ length: 768 }, () => ({ doubleValue: 0.1 })) } };
+  const fetchImpl: typeof fetch = async (input) => {
+    const url = String(input);
+    if (url.includes("/chunks")) return new Response(JSON.stringify({ documents: [{
+      name: "chunks/0", fields: { ...own, embedding, text: { stringValue: "text" }, chunkIndex: { integerValue: "0" } }
+    }] }));
+    const id = url.includes("/d1") ? "d1" : "d2";
+    const metadata = records[id];
+    return new Response(JSON.stringify({ fields: {
+      ...own,
+      caseMetadata: { mapValue: { fields: {
+        caseId: { stringValue: metadata.caseId },
+        caseNumber: { stringValue: metadata.caseNumber },
+      } } },
+    } }));
+  };
+  const chunks = await loadCaseChunks("token", "u1", ["d1", "d2"], "o1", "project", "(default)", fetchImpl);
+  assert.equal(chunks.length, 2);
+});
 test("auth: distinguishes rejected tokens from verification outages", async () => {
   const { classifyTokenError } = await import("../server/auth.ts");
   assert.equal(classifyTokenError({ code: "auth/id-token-expired" }).status, 401);
