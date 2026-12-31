@@ -1,5 +1,5 @@
 const DB="lexia-private-case-vault",VERSION=1;
-type EncryptedRow={caseId:string;iv:number[];cipher:ArrayBuffer;updatedAt:string};
+type EncryptedRow={caseId:string;iv:number[];cipher:ArrayBuffer;updatedAt:string;revision?:number};
 let writeQueue:Promise<void>=Promise.resolve();
 function openDb():Promise<IDBDatabase>{return new Promise((resolve,reject)=>{const r=indexedDB.open(DB,VERSION);r.onupgradeneeded=()=>{if(!r.result.objectStoreNames.contains("keys"))r.result.createObjectStore("keys");if(!r.result.objectStoreNames.contains("records"))r.result.createObjectStore("records",{keyPath:"caseId"});};r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error||new Error("No se pudo abrir IndexedDB."));r.onblocked=()=>reject(new Error("La bóveda está bloqueada por otra pestaña."));});}
 function getRow(db:IDBDatabase,caseId:string):Promise<EncryptedRow|null>{return new Promise((resolve,reject)=>{const r=db.transaction("records","readonly").objectStore("records").get(caseId);r.onsuccess=()=>resolve((r.result as EncryptedRow)||null);r.onerror=()=>reject(r.error);});}
@@ -19,16 +19,34 @@ async function keyFor(db:IDBDatabase,allowCreate:boolean):Promise<CryptoKey>{
   throw new Error("No se pudo inicializar de forma segura la clave local.");
  }
 }
-export async function savePrivateCaseRecord<T>(caseId:string,value:T):Promise<void>{
+export async function savePrivateCaseRecord<T>(caseId:string,value:T,expectedRevision?:number|null):Promise<number>{
  if(!caseId.trim())throw new Error("ID de expediente inválido.");
  if(!globalThis.indexedDB||!globalThis.crypto?.subtle)throw new Error("El navegador no admite cifrado local.");
- const operation=async()=>{const db=await openDb();try{const key=await keyFor(db,true),iv=crypto.getRandomValues(new Uint8Array(12)),plain=new TextEncoder().encode(JSON.stringify(value)),cipher=await crypto.subtle.encrypt({name:"AES-GCM",iv},key,plain);await new Promise<void>((resolve,reject)=>{const tx=db.transaction("records","readwrite");tx.objectStore("records").put({caseId,iv:Array.from(iv),cipher,updatedAt:new Date().toISOString()} satisfies EncryptedRow);tx.oncomplete=()=>resolve();tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error||new Error("No se pudo persistir la bóveda."));});}finally{db.close();}};
- const result=writeQueue.then(operation,operation);writeQueue=result.catch(()=>{});return result;
+ const operation=async()=>{const db=await openDb();try{
+  const key=await keyFor(db,true),iv=crypto.getRandomValues(new Uint8Array(12)),plain=new TextEncoder().encode(JSON.stringify(value)),cipher=await crypto.subtle.encrypt({name:"AES-GCM",iv},key,plain);
+  const revision=await new Promise<number>((resolve,reject)=>{
+   const tx=db.transaction("records","readwrite"),store=tx.objectStore("records"),request=store.get(caseId);
+   let nextRevision=0,conflict=false;
+   request.onsuccess=()=>{
+    const current=(request.result as EncryptedRow|undefined)?.revision ?? ((request.result as EncryptedRow|undefined)?0:null);
+    if(expectedRevision!==undefined&&current!==expectedRevision){conflict=true;tx.abort();return;}
+    nextRevision=(current??0)+1;
+    store.put({caseId,iv:Array.from(iv),cipher,updatedAt:new Date().toISOString(),revision:nextRevision} satisfies EncryptedRow);
+   };
+   request.onerror=()=>{tx.abort();};
+   tx.oncomplete=()=>resolve(nextRevision);
+   tx.onerror=()=>reject(tx.error||new Error("No se pudo persistir la bóveda."));
+   tx.onabort=()=>reject(conflict?new Error("VAULT_CONFLICT: este expediente fue modificado en otra pestaña. Recarga el expediente antes de volver a guardar."):tx.error||new Error("No se pudo persistir la bóveda."));
+  });
+  return revision;
+ }finally{db.close();}};
+ const result=writeQueue.then(operation,operation);writeQueue=result.then(()=>{},()=>{});return result;
 }
-export async function loadPrivateCaseRecord<T>(caseId:string):Promise<T|null>{
+export async function loadPrivateCaseRecordVersioned<T>(caseId:string):Promise<{value:T|null;revision:number|null}>{
  if(!globalThis.indexedDB||!globalThis.crypto?.subtle)throw new Error("El navegador no admite cifrado local.");
- const db=await openDb();try{const row=await getRow(db,caseId);if(!row)return null;const key=await keyFor(db,false);const plain=await crypto.subtle.decrypt({name:"AES-GCM",iv:new Uint8Array(row.iv)},key,row.cipher);return JSON.parse(new TextDecoder().decode(plain)) as T;}catch(error){if(error instanceof Error&&error.message.startsWith("RECOVERY_REQUIRED:"))throw error;throw new Error("No se pudo descifrar el expediente. Se bloquearon las escrituras para evitar sobrescribir datos.");}finally{db.close();}
+ const db=await openDb();try{const row=await getRow(db,caseId);if(!row)return {value:null,revision:null};const key=await keyFor(db,false);const plain=await crypto.subtle.decrypt({name:"AES-GCM",iv:new Uint8Array(row.iv)},key,row.cipher);return {value:JSON.parse(new TextDecoder().decode(plain)) as T,revision:row.revision??0};}catch(error){if(error instanceof Error&&error.message.startsWith("RECOVERY_REQUIRED:"))throw error;throw new Error("No se pudo descifrar el expediente. Se bloquearon las escrituras para evitar sobrescribir datos.");}finally{db.close();}
 }
+export async function loadPrivateCaseRecord<T>(caseId:string):Promise<T|null>{return (await loadPrivateCaseRecordVersioned<T>(caseId)).value;}
 export async function resetPrivateCaseVaultForRecovery():Promise<void>{
  await writeQueue.catch(()=>{});
  const db=await openDb();
