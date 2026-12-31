@@ -14,8 +14,16 @@ export function compareDocumentText(before:string,after:string):DocumentComparis
   for(let i=a.length-1;i>=0;i--)for(let j=b.length-1;j>=0;j--)dp[i][j]=a[i]===b[j]?dp[i+1][j+1]+1:Math.max(dp[i+1][j],dp[i][j+1]);
   let i=0,j=0;while(i<a.length&&j<b.length){if(a[i]===b[j]){if(a[i].trim())matches.push([i,j]);i++;j++;}else if(dp[i+1][j]>=dp[i][j+1])i++;else j++;}
  }else{
-  const positions=new Map<string,number[]>();b.forEach((line,index)=>{if(line.trim()){const q=positions.get(line)||[];q.push(index);positions.set(line,q);}});
-  let last=-1;for(let i=0;i<a.length;i++){if(!a[i].trim())continue;const q=positions.get(a[i]);const j=q?.find(x=>x>last);if(j!==undefined){matches.push([i,j]);last=j;}}
+  const positions=new Map<string,number[]>(),cursor=new Map<string,number>();
+  b.forEach((line,index)=>{if(line.trim()){const q=positions.get(line)||[];q.push(index);positions.set(line,q);}});
+  let last=-1;
+  for(let i=0;i<a.length;i++){
+   const line=a[i];if(!line.trim())continue;
+   const q=positions.get(line);if(!q)continue;
+   let at=cursor.get(line)||0;
+   while(at<q.length&&q[at]<=last)at++;
+   if(at<q.length){const j=q[at];cursor.set(line,at+1);matches.push([i,j]);last=j;}
+  }
  }
  const matchedA=new Set(matches.map(([i])=>i)),matchedB=new Set(matches.map(([,j])=>j));
  const removed=a.filter((line,i)=>line.trim()&&!matchedA.has(i)),added=b.filter((line,i)=>line.trim()&&!matchedB.has(i));

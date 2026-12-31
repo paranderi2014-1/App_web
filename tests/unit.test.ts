@@ -876,3 +876,10 @@ test("case workspace: similarity stays bounded with duplicate lines", () => {
  const r=compareDocumentText("A\nA\nA","A");
  assert.ok(r.similarity>=0&&r.similarity<=100); assert.equal(r.unchanged,1);
 });
+test("case workspace: large comparison fallback preserves order and repeated lines", () => {
+ const before=Array.from({length:1200},(_,i)=>"line-"+(i%5)).join("\n");
+ const after=before+"\nfinal";
+ const r=compareDocumentText(before,after);
+ assert.equal(r.unchanged,1200); assert.deepEqual(r.added,["final"]); assert.deepEqual(r.removed,[]);
+});
+
