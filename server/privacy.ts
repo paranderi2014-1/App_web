@@ -1,8 +1,8 @@
 import type { Request, Response, NextFunction } from "express";
 
 /**
- * Blocks transmission of private legal documents and case material to external
- * AI providers unless the server operator explicitly enables it.
+ * Blocks transmission of user prompts, private legal documents and case material
+ * to external AI providers unless the server operator explicitly enables it.
  *
  * This guard is intentionally fail-closed. The SDK option store:false controls
  * provider-side storage behavior; it does not prevent the content leaving this

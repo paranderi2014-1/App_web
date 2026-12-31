@@ -29,6 +29,12 @@ export async function loadPrivateCaseRecord<T>(caseId:string):Promise<T|null>{
  if(!globalThis.indexedDB||!globalThis.crypto?.subtle)throw new Error("El navegador no admite cifrado local.");
  const db=await openDb();try{const row=await getRow(db,caseId);if(!row)return null;const key=await keyFor(db,false);const plain=await crypto.subtle.decrypt({name:"AES-GCM",iv:new Uint8Array(row.iv)},key,row.cipher);return JSON.parse(new TextDecoder().decode(plain)) as T;}catch(error){if(error instanceof Error&&error.message.startsWith("RECOVERY_REQUIRED:"))throw error;throw new Error("No se pudo descifrar el expediente. Se bloquearon las escrituras para evitar sobrescribir datos.");}finally{db.close();}
 }
+export async function resetPrivateCaseVaultForRecovery():Promise<void>{
+ await writeQueue.catch(()=>{});
+ const db=await openDb();
+ try{await new Promise<void>((resolve,reject)=>{const tx=db.transaction(["keys","records"],"readwrite");tx.objectStore("keys").clear();tx.objectStore("records").clear();tx.oncomplete=()=>resolve();tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error||new Error("No se pudo preparar la restauración."));});}
+ finally{db.close();}
+}
 async function backupKey(passphrase:string,salt:Uint8Array):Promise<CryptoKey>{if(passphrase.length<12)throw new Error("La contraseña de respaldo debe tener al menos 12 caracteres.");const material=await crypto.subtle.importKey("raw",new TextEncoder().encode(passphrase),"PBKDF2",false,["deriveKey"]);return crypto.subtle.deriveKey({name:"PBKDF2",salt:salt.buffer.slice(salt.byteOffset,salt.byteOffset+salt.byteLength) as ArrayBuffer,iterations:250000,hash:"SHA-256"},material,{name:"AES-GCM",length:256},false,["encrypt","decrypt"]);}
 export async function exportPrivateCaseBackup<T>(caseId:string,value:T,passphrase:string):Promise<Blob>{
  const salt=crypto.getRandomValues(new Uint8Array(16)),iv=crypto.getRandomValues(new Uint8Array(12)),key=await backupKey(passphrase,salt),plain=new TextEncoder().encode(JSON.stringify({caseId,value,exportedAt:new Date().toISOString()})),cipher=await crypto.subtle.encrypt({name:"AES-GCM",iv},key,plain);
