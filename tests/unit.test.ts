@@ -780,5 +780,5 @@ test("privacy: external document AI guard only passes after explicit server opt-
 });
 
 import { compareDocumentText, createStableLegacyCaseId } from "../src/utils/caseWorkspace.ts";
-test("case workspace: text comparison identifies additions and removals", () => { const r=compareDocumentText("A\\nB\\nC","A\\nB alterado\\nC\\nD"); assert.ok(r.added.includes("D")); assert.ok(r.added.includes("B alterado")); assert.ok(r.removed.includes("B")); });
+test("case workspace: text comparison identifies additions and removals", () => { const r=compareDocumentText("A\nB\nC","A\nB alterado\nC\nD"); assert.ok(r.added.includes("D")); assert.ok(r.added.includes("B alterado")); assert.ok(r.removed.includes("B")); });
 test("case workspace: legacy case IDs are stable and owner-scoped", () => { assert.equal(createStableLegacyCaseId("u1","d1"),createStableLegacyCaseId("u1","d1")); assert.notEqual(createStableLegacyCaseId("u1","d1"),createStableLegacyCaseId("u2","d1")); });
