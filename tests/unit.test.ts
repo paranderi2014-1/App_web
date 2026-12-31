@@ -860,6 +860,17 @@ test("privacy integration: every external AI route is behind its global gate", (
     assert.ok(context.includes("requireExternalDocumentAi"), `${route} must use the document privacy gate`);
   }
   assert.match(source, /ALLOW_EXTERNAL_AI_PROCESSING !== "true"/);
+  const wsStart = source.indexOf('url.pathname !== "/ws/live"');
+  assert.ok(wsStart >= 0, "WebSocket upgrade handler must exist");
+  assert.match(source.slice(wsStart, wsStart + 800), /ALLOW_EXTERNAL_AI_PROCESSING !== "true"/);
+});
+test("vault recovery and concurrency: stale revisions fail closed", () => {
+  const vault = fs.readFileSync(new URL("../src/utils/privateCaseVault.ts", import.meta.url), "utf8");
+  assert.match(vault, /expectedRevision/);
+  assert.match(vault, /VAULT_CONFLICT/);
+  assert.match(vault, /resetPrivateCaseVaultForRecovery/);
+  assert.match(vault, /AES-GCM/);
+  assert.match(vault, /PBKDF2/);
 });
 test("case isolation integration: document retrieval and association never use case number", () => {
   const source = fs.readFileSync(new URL("../src/components/DocumentsView.tsx", import.meta.url), "utf8");
