@@ -171,10 +171,11 @@ service cloud.firestore {
     function isValidCaseMetadata(metadata) {
       return metadata is map
         && metadata.keys().hasOnly([
-          'caseNumber', 'jurisdiction', 'court', 'district', 'clientName',
+          'caseId', 'caseNumber', 'jurisdiction', 'court', 'district', 'clientName',
           'opposingParty', 'clientRole', 'proceduralStage', 'status',
           'openedAt', 'assignedTo', 'notes', 'tasks'
         ])
+        && isValidOptionalString(metadata, 'caseId', 160)
         && isValidString(metadata.caseNumber, 0, 120)
         && isValidOptionalString(metadata, 'jurisdiction', 80)
         && isValidOptionalString(metadata, 'court', 200)

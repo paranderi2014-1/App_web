@@ -3,12 +3,13 @@ import { Edit2, ExternalLink, FileText, RefreshCw, Search, Send, Trash2, Upload 
 import type { CitationSource, CustomSemanticDoc, DocumentChunkRecord, DocumentQaEntry, ExpedienteMetadata, ExpedienteTask, LegalTrace, SavedDocumentRecord } from "../types.ts";
 import { saveDocumentChunks, saveUserDocument } from "../utils/firestoreSync.ts";
 import { authenticatedFetch } from "../utils/api.ts";
-import { loadDocumentQa, loadDocumentsByCaseNumber, saveDocumentQaEntry, uploadExpedienteFile } from "../utils/firestoreSync.ts";
+import { loadDocumentQa, loadDocumentsByCaseNumber, loadDocumentsByCaseId, saveDocumentQaEntry, uploadExpedienteFile } from "../utils/firestoreSync.ts";
 import { formatBytes, formatShortDate } from "../utils/storage.ts";
 import { ConfirmDialog } from "./ConfirmDialog.tsx";
 import { ExportButtons } from "./ExportButtons.tsx";
 import { LegalTracePanel } from "./LegalTracePanel.tsx";
 import { MarkdownContent } from "./MarkdownContent.tsx";
+import { CaseWorkspacePanel } from "./CaseWorkspacePanel.tsx";
 
 interface DocumentsViewProps {
   docs: SavedDocumentRecord[];
@@ -60,6 +61,7 @@ export function DocumentsView({
   const [analysisSources, setAnalysisSources] = useState<CitationSource[]>([]);
   const [sourcesDocId, setSourcesDocId] = useState("");
   const [caseDraft, setCaseDraft] = useState<ExpedienteMetadata>({
+    caseId: "",
     caseNumber: "", jurisdiction: "", court: "", district: "", clientName: "",
     opposingParty: "", clientRole: "", proceduralStage: "", status: "activo",
     openedAt: "", assignedTo: "", notes: "", tasks: [],
@@ -89,6 +91,7 @@ export function DocumentsView({
   useEffect(() => {
     let cancelled = false;
     const emptyMetadata: ExpedienteMetadata = {
+      caseId: activeDoc?.caseMetadata?.caseId || (activeDoc ? `legacy-${activeDoc.id}` : ""),
       caseNumber: "", jurisdiction: "", court: "", district: "", clientName: "",
       opposingParty: "", clientRole: "", proceduralStage: "", status: "activo",
       openedAt: "", assignedTo: "", notes: "", tasks: [],
@@ -471,6 +474,7 @@ export function DocumentsView({
       extractionStatus: "unavailable",
       chunkCount: 0,
       caseMetadata: {
+        caseId: `case-${crypto.randomUUID()}`,
         caseNumber: "", jurisdiction: "", court: "", district: "", clientName: "",
         opposingParty: "", clientRole: "", proceduralStage: "", status: "activo",
         openedAt: now.slice(0, 10), assignedTo: "", notes: "", tasks: [],
@@ -493,17 +497,25 @@ export function DocumentsView({
     setCaseSaving(true);
     setError("");
     try {
-      const related = uid && caseDraft.caseNumber.trim()
-        ? await loadDocumentsByCaseNumber(uid, caseDraft.caseNumber.trim()).catch(() => [])
-        : [];
+      const stableCaseId = caseDraft.caseId || `legacy-${activeDoc.id}`;
+      const relatedById = uid ? await loadDocumentsByCaseId(uid, stableCaseId).catch(() => []) : [];
+      const relatedByNumber = uid && caseDraft.caseNumber.trim() ? await loadDocumentsByCaseNumber(uid, caseDraft.caseNumber.trim()).catch(() => []) : [];
+      const related = [...new Map([...relatedById, ...relatedByNumber].map((item) => [item.id, item])).values()];
       const masterRecord = related.find((item) => item.mimeType === "application/x-lexia-case");
       const targetRecord = activeDoc.mimeType === "application/x-lexia-case" ? activeDoc : masterRecord ?? activeDoc;
-      const updatedDoc: SavedDocumentRecord = { ...targetRecord, caseMetadata: caseDraft };
-      if (onPersistDoc) await onPersistDoc(updatedDoc);
-      else if (uid) await saveUserDocument(uid, updatedDoc, orgId);
-      onChangeDocs((prev) => prev.some((item) => item.id === updatedDoc.id)
-        ? prev.map((item) => item.id === updatedDoc.id ? updatedDoc : item)
-        : [updatedDoc, ...prev]);
+      const caseMetadata = { ...caseDraft, caseId: stableCaseId };
+      const updatedRecords = (related.length ? related : [targetRecord]).map((item) => ({ ...item, caseMetadata }));
+      if (!updatedRecords.some((item) => item.id === targetRecord.id)) updatedRecords.push({ ...targetRecord, caseMetadata });
+      for (const updatedDoc of updatedRecords) {
+        if (onPersistDoc) await onPersistDoc(updatedDoc);
+        else if (uid) await saveUserDocument(uid, updatedDoc, orgId);
+      }
+      setCaseDraft(caseMetadata);
+      onChangeDocs((prev) => {
+        const next = new Map(prev.map((item) => [item.id, item]));
+        updatedRecords.forEach((item) => next.set(item.id, item));
+        return Array.from(next.values());
+      });
       setIndexedNotice("Datos del expediente guardados en el registro principal.");
       setTimeout(() => setIndexedNotice(""), 4000);
     } catch (err: any) {
@@ -1123,6 +1135,12 @@ export function DocumentsView({
                   </div>
                 </div>
               </section>
+
+              <CaseWorkspacePanel
+                caseId={caseDraft.caseId || `legacy-${activeDoc.id}`}
+                documents={docs.filter((item) => item.caseMetadata?.caseId === caseDraft.caseId || (caseDraft.caseNumber && item.caseMetadata?.caseNumber === caseDraft.caseNumber))}
+                activeDocument={activeDoc}
+              />
 
               {/* Grounded follow-up Q&A (now persisted to Firestore subcollection!) */}
               <div className="border-t border-[#E5E7EB] pt-5 space-y-4">
