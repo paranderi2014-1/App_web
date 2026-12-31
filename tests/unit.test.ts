@@ -791,7 +791,7 @@ test("privacy integration: every external AI route is behind its global gate", (
     '/api/legal/verify', '/api/legal/monitor/run', '/api/images/generate',
   ];
   for (const route of routes) {
-    const line = source.split("\\n").find((entry) => entry.includes(route));
+    const line = source.split("\n").find((entry) => entry.includes(route));
     assert.ok(line?.includes("requireExternalAi"), `${route} must use the global external-AI privacy gate`);
   }
   assert.match(source, /ALLOW_EXTERNAL_AI_PROCESSING !== "true"/);
