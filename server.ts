@@ -552,8 +552,8 @@ app.get("/api/capabilities", (_req, res) => {
         : ["gemini-helium", "gemini-3.5-flash-lite"],
       deepResearch: paid,
       imageGeneration: paid,
-      liveVoice: true,
-      semanticSearch: true,
+      liveVoice: process.env.ALLOW_EXTERNAL_DOCUMENT_AI === "true",
+      semanticSearch: process.env.ALLOW_EXTERNAL_DOCUMENT_AI === "true",
     },
   });
 });
@@ -563,7 +563,7 @@ app.get("/api/capabilities", (_req, res) => {
 // ---------------------------------------------------------------------------
 
 // 1. Multi-turn streaming legal chatbot
-app.post("/api/chat", requireAuth, standardAiLimiter, async (req, res) => {
+app.post("/api/chat", requireAuth, requireExternalDocumentAi, standardAiLimiter, async (req, res) => {
   const parsed = ChatRequestSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({
@@ -706,7 +706,7 @@ app.post("/api/chat", requireAuth, standardAiLimiter, async (req, res) => {
 });
 
 // 2. Low-latency quick assistant (gemini-3.5-flash-lite)
-app.post("/api/quick", requireAuth, standardAiLimiter, async (req, res) => {
+app.post("/api/quick", requireAuth, requireExternalDocumentAi, standardAiLimiter, async (req, res) => {
   const parsed = QuickRequestSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({
@@ -1284,7 +1284,7 @@ app.get("/api/legal/library/documents/:id",requireAuth,standardAiLimiter,(req,re
 });
 
 // 5B. Web-grounded legal research
-app.post("/api/research/web", requireAuth, researchLimiter, async (req, res) => {
+app.post("/api/research/web", requireAuth, requireExternalDocumentAi, researchLimiter, async (req, res) => {
   const parsed = WebResearchRequestSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({
@@ -1832,6 +1832,13 @@ server.on("upgrade", (request, socket, head) => {
   const url = new URL(request.url || "/", `http://${request.headers.host || "localhost"}`);
   if (url.pathname !== "/ws/live" && url.pathname !== "/ws/translate") {
     socket.write("HTTP/1.1 404 Not Found\r\n\r\n");
+    socket.destroy();
+    return;
+  }
+
+  // Voice and translation forward audio to an external AI provider. Fail closed.
+  if (process.env.ALLOW_EXTERNAL_DOCUMENT_AI !== "true") {
+    socket.write("HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\n\r\n");
     socket.destroy();
     return;
   }

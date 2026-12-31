@@ -17,7 +17,7 @@ export function createPrivateDocumentAiGuard(enabled: boolean) {
 
     res.status(503).json({
       error:
-        "Modo privado activo: el procesamiento de documentos, expedientes y borradores mediante servicios externos está bloqueado. El contenido no fue enviado a ningún proveedor de IA.",
+        "Modo privado activo: el procesamiento mediante proveedores externos de IA está bloqueado. El contenido no fue enviado a ningún proveedor.",
       code: "PRIVATE_DOCUMENT_MODE",
       externalProcessing: false,
       requiresExplicitServerOptIn: true,

@@ -7,11 +7,20 @@ export function createStableLegacyCaseId(ownerId: string, recordId: string): str
 }
 export async function hashDocumentText(text: string): Promise<string> { const digest=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(text)); return Array.from(new Uint8Array(digest)).map(v=>v.toString(16).padStart(2,"0")).join(""); }
 export function compareDocumentText(before:string,after:string):DocumentComparison {
- const a=before.replace(/\r\n/g,"\n").split("\n"),b=after.replace(/\r\n/g,"\n").split("\n");
- const as=new Set(a),bs=new Set(b); const added=b.filter((x,i)=>x.trim()&&!as.has(x)&&b.indexOf(x)===i);
- const removed=a.filter((x,i)=>x.trim()&&!bs.has(x)&&a.indexOf(x)===i);
- const unchanged=a.filter(x=>bs.has(x)).length; const total=Math.max(1,new Set([...a,...b]).size);
- return {added,removed,unchanged,similarity:Math.round(unchanged/total*100)};
+ const a=before.replace(/\r\n?/g,"\n").split("\n"),b=after.replace(/\r\n?/g,"\n").split("\n");
+ let matches:Array<[number,number]>=[];
+ if((a.length+1)*(b.length+1)<=1000000){
+  const dp=Array.from({length:a.length+1},()=>new Uint32Array(b.length+1));
+  for(let i=a.length-1;i>=0;i--)for(let j=b.length-1;j>=0;j--)dp[i][j]=a[i]===b[j]?dp[i+1][j+1]+1:Math.max(dp[i+1][j],dp[i][j+1]);
+  let i=0,j=0;while(i<a.length&&j<b.length){if(a[i]===b[j]){if(a[i].trim())matches.push([i,j]);i++;j++;}else if(dp[i+1][j]>=dp[i][j+1])i++;else j++;}
+ }else{
+  const positions=new Map<string,number[]>();b.forEach((line,index)=>{if(line.trim()){const q=positions.get(line)||[];q.push(index);positions.set(line,q);}});
+  let last=-1;for(let i=0;i<a.length;i++){if(!a[i].trim())continue;const q=positions.get(a[i]);const j=q?.find(x=>x>last);if(j!==undefined){matches.push([i,j]);last=j;}}
+ }
+ const matchedA=new Set(matches.map(([i])=>i)),matchedB=new Set(matches.map(([,j])=>j));
+ const removed=a.filter((line,i)=>line.trim()&&!matchedA.has(i)),added=b.filter((line,i)=>line.trim()&&!matchedB.has(i));
+ const total=Math.max(1,a.filter(x=>x.trim()).length+b.filter(x=>x.trim()).length);
+ return {added,removed,unchanged:matches.length,similarity:Math.round(200*matches.length/total)};
 }
 function textFromXml(xml:string):string { const d=new DOMParser().parseFromString(xml,"application/xml"); return Array.from(d.getElementsByTagNameNS("*","t")).map(n=>n.textContent||"").join(" "); }
 async function officeText(file:File,kind:"docx"|"xlsx"|"pptx"):Promise<string>{

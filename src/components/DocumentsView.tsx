@@ -3,7 +3,7 @@ import { Edit2, ExternalLink, FileText, RefreshCw, Search, Send, Trash2, Upload 
 import type { CitationSource, CustomSemanticDoc, DocumentChunkRecord, DocumentQaEntry, ExpedienteMetadata, ExpedienteTask, LegalTrace, SavedDocumentRecord } from "../types.ts";
 import { saveDocumentChunks, saveUserDocument } from "../utils/firestoreSync.ts";
 import { authenticatedFetch } from "../utils/api.ts";
-import { loadDocumentQa, loadDocumentsByCaseNumber, loadDocumentsByCaseId, saveDocumentQaEntry, uploadExpedienteFile } from "../utils/firestoreSync.ts";
+import { loadDocumentQa, loadDocumentsByCaseId, saveDocumentQaEntry, uploadExpedienteFile } from "../utils/firestoreSync.ts";
 import { formatBytes, formatShortDate } from "../utils/storage.ts";
 import { ConfirmDialog } from "./ConfirmDialog.tsx";
 import { ExportButtons } from "./ExportButtons.tsx";
@@ -97,14 +97,8 @@ export function DocumentsView({
       openedAt: "", assignedTo: "", notes: "", tasks: [],
     };
     setCaseDraft(activeDoc?.caseMetadata ?? emptyMetadata);
-    if (uid && activeDoc?.caseMetadata?.caseNumber.trim()) {
-      void loadDocumentsByCaseNumber(uid, activeDoc.caseMetadata.caseNumber.trim())
-        .then((related) => {
-          const master = related.find((item) => item.mimeType === "application/x-lexia-case");
-          if (!cancelled && master?.caseMetadata) setCaseDraft({ ...master.caseMetadata, caseId: master.caseMetadata.caseId || `legacy-${master.id}` });
-        })
-        .catch(() => undefined);
-    }
+    // A matching case number is descriptive, not a unique identity. Never auto-link
+    // documents by number; only an explicit, stable caseId may group records.
     setTaskTitle("");
     setTaskDescription("");
     setTaskDueDate("");
@@ -497,15 +491,19 @@ export function DocumentsView({
     setCaseSaving(true);
     setError("");
     try {
-      const stableCaseId = caseDraft.caseId || `legacy-${activeDoc.id}`;
-      const relatedById = uid ? await loadDocumentsByCaseId(uid, stableCaseId).catch(() => []) : [];
-      const relatedByNumber = uid && caseDraft.caseNumber.trim() ? await loadDocumentsByCaseNumber(uid, caseDraft.caseNumber.trim()).catch(() => []) : [];
-      const related = [...new Map([...relatedById, ...relatedByNumber].map((item) => [item.id, item])).values()];
-      const masterRecord = related.find((item) => item.mimeType === "application/x-lexia-case");
-      const targetRecord = activeDoc.mimeType === "application/x-lexia-case" ? activeDoc : masterRecord ?? activeDoc;
+      const persistedCaseId = activeDoc.caseMetadata?.caseId;
+      const stableCaseId = persistedCaseId || caseDraft.caseId || `legacy-${activeDoc.id}`;
+      if (persistedCaseId && caseDraft.caseId && persistedCaseId !== caseDraft.caseId) {
+        throw new Error("La identidad permanente del expediente no puede modificarse.");
+      }
+      // Query errors abort the save; they are never interpreted as an empty case.
+      const relatedById = uid ? await loadDocumentsByCaseId(uid, stableCaseId) : [];
+      const related = [...new Map([...relatedById, activeDoc].map((item) => [item.id, item])).values()];
+      const targetRecord = activeDoc.mimeType === "application/x-lexia-case"
+        ? activeDoc
+        : related.find((item) => item.mimeType === "application/x-lexia-case") ?? activeDoc;
       const caseMetadata = { ...caseDraft, caseId: stableCaseId };
-      const updatedRecords = (related.length ? related : [targetRecord]).map((item) => ({ ...item, caseMetadata }));
-      if (!updatedRecords.some((item) => item.id === targetRecord.id)) updatedRecords.push({ ...targetRecord, caseMetadata });
+      const updatedRecords = related.map((item) => ({ ...item, caseMetadata }));
       for (const updatedDoc of updatedRecords) {
         // Count/audit the case-level save once; propagate linkage to sibling records
         // without inflating the document-analysis usage metric.
@@ -1025,7 +1023,7 @@ export function DocumentsView({
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
                     <h3 className="text-sm font-semibold text-[#111827]">Gestión del expediente</h3>
-                    <p className="text-xs text-[#6B7280]">Datos procesales, responsables, actuaciones pendientes y vencimientos documentados. Conserva esta ficha en el expediente principal y asigna el mismo número a cada documento complementario para consultarlos en conjunto.</p>
+                    <p className="text-xs text-[#6B7280]">Datos procesales, responsables, actuaciones pendientes y vencimientos documentados. Los documentos complementarios solo se vinculan mediante el ID permanente del expediente; el número no es una clave de asociación.</p>
                     <p className="mt-1 text-[11px] font-medium text-[#374151]">
                       {caseDraft.tasks.filter((task) => task.status === "pendiente" || task.status === "en_curso").length} actuaciones abiertas · {caseDraft.tasks.filter((task) => task.dueDate && task.dueDateVerified && task.dueDate < new Date().toLocaleDateString("en-CA") && task.status !== "cumplida" && task.status !== "cancelada").length} vencimientos confirmados superados
                     </p>
@@ -1140,7 +1138,7 @@ export function DocumentsView({
 
               <CaseWorkspacePanel
                 caseId={caseDraft.caseId || `legacy-${activeDoc.id}`}
-                documents={docs.filter((item) => item.caseMetadata?.caseId === caseDraft.caseId || (caseDraft.caseNumber && item.caseMetadata?.caseNumber === caseDraft.caseNumber))}
+                documents={docs.filter((item) => item.caseMetadata?.caseId === (caseDraft.caseId || `legacy-${activeDoc.id}`))}
                 activeDocument={activeDoc}
               />
 

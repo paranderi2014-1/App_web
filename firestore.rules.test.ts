@@ -318,6 +318,27 @@ test("caseId is accepted as stable case identity and bounded", async () => {
   }));
 });
 
+test("caseId cannot be changed after first assignment", async () => {
+  const dbA = ctxA().firestore();
+  const ref = doc(dbA, `users/${USER_A}/documents/case_id_immutable`);
+  await assertSucceeds(setDoc(ref, {
+    ownerId: USER_A, orgId: `personal_${USER_A}`, fileName: "Expediente",
+    mimeType: "application/x-lexia-case", sizeBytes: 0, titulo: "Expediente",
+    tipoDocumento: "Expediente", resumenEjecutivo: "Registro principal",
+    partes: [], montosYPlazos: [], normasAplicables: [], recomendaciones: [],
+    fechasClave: [], riesgosDetectados: [],
+    caseMetadata: { caseId: "case-original-123", caseNumber: "1/2026", status: "activo", tasks: [] },
+    createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+  }));
+  await assertFails(updateDoc(ref, {
+    caseMetadata: { caseId: "case-substituted-456", caseNumber: "1/2026", status: "activo", tasks: [] },
+    updatedAt: serverTimestamp(),
+  }));
+  await assertFails(updateDoc(ref, {
+    caseMetadata: { caseNumber: "1/2026", status: "activo", tasks: [] },
+    updatedAt: serverTimestamp(),
+  }));
+});
 test("oversized document array elements are rejected", async () => {
   const dbA = ctxA().firestore();
   await assertFails(

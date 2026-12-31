@@ -458,6 +458,15 @@ service cloud.firestore {
         && incoming().orgId == existing().orgId
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
+        && (
+          !('caseMetadata' in existing())
+          || !('caseId' in existing().caseMetadata)
+          || (
+            'caseMetadata' in incoming()
+            && 'caseId' in incoming().caseMetadata
+            && incoming().caseMetadata.caseId == existing().caseMetadata.caseId
+          )
+        )
         && incoming().diff(existing()).affectedKeys().hasOnly([
           'titulo', 'tipoDocumento', 'resumenEjecutivo',
           'partes', 'montosYPlazos', 'normasAplicables',
