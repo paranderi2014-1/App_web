@@ -549,6 +549,7 @@ app.get("/api/capabilities", (_req, res) => {
     paidModelsEnabled: paid,
     privateDocumentMode: process.env.ALLOW_EXTERNAL_DOCUMENT_AI !== "true",
     externalDocumentAiEnabled: process.env.ALLOW_EXTERNAL_DOCUMENT_AI === "true",
+    externalAiEnabled: process.env.ALLOW_EXTERNAL_AI_PROCESSING === "true",
     models: {
       chat: paid
         ? ["gemini-helium", "gemini-3.5-flash-lite", "gemini-4-carbon"]

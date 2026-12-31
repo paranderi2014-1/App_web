@@ -1037,6 +1037,12 @@ export function DocumentsView({
                     {caseSaving ? "Guardando..." : "Guardar expediente"}
                   </button>
                 </div>
+                {!activeDoc.caseMetadata?.caseId && <label className="block text-xs text-[#4B5563]">Vincular explícitamente a un expediente existente
+                  <select value={caseDraft.caseId.startsWith("legacy-") ? "" : caseDraft.caseId} onChange={(e) => setCaseDraft((p) => ({ ...p, caseId: e.target.value || `legacy-${activeDoc.id}` }))} className="mt-1 w-full border border-[#D1D5DB] rounded-md px-3 py-2 text-sm text-[#111827]">
+                    <option value="">Mantener como expediente independiente</option>
+                    {[...new Map(docs.filter((item) => item.mimeType === "application/x-lexia-case" && item.caseMetadata?.caseId).map((item) => [item.caseMetadata!.caseId!, item])).values()].map((item) => <option key={item.caseMetadata!.caseId} value={item.caseMetadata!.caseId}>{item.caseMetadata!.caseNumber || "Sin número"} · {item.caseMetadata!.court || item.caseMetadata!.jurisdiction || "Órgano no indicado"} · {item.caseMetadata!.caseId}</option>)}
+                  </select>
+                </label>}
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                   <label className="text-xs text-[#4B5563]">ID permanente: {caseDraft.caseId || `legacy-${activeDoc.id}`} · N.º de expediente
                     <input value={caseDraft.caseNumber} onChange={(e) => setCaseDraft((p) => ({ ...p, caseNumber: e.target.value }))} placeholder="Número / año" className="mt-1 w-full border border-[#D1D5DB] rounded-md px-3 py-2 text-sm text-[#111827]" />
