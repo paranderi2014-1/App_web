@@ -20,4 +20,4 @@ DOCX, XLSX, PPTX, TXT y CSV se extraen en el navegador. PDF utiliza extracción 
 La cronología es append-only en la interfaz. Los vencimientos siguen usando la ficha existente de actuaciones, que exige registrar fuente y confirmación profesional antes de etiquetar una fecha como verificada. El sistema no calcula automáticamente plazos judiciales ni reemplaza la verificación de notificaciones y cómputos.
 
 ## Comparación y versiones
-La comparación textual usa subsecuencia común más larga (LCS) para respetar orden y multiplicidad de líneas, con una estrategia acotada para entradas extensas. Calcula huellas SHA-256 del texto extraído. No equivale a pericia documental, autenticación, cotejo de firmas ni determinación de adulteración.
+La comparación textual usa subsecuencia común más larga (LCS) para respetar orden y multiplicidad de líneas, con una estrategia lineal de coincidencias ordenadas para entradas extensas. Calcula huellas SHA-256 del texto extraído. No equivale a pericia documental, autenticación, cotejo de firmas ni determinación de adulteración.

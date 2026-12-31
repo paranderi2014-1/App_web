@@ -352,7 +352,9 @@ test("user isolation: a second authenticated user cannot update another user's c
     createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
   }));
   const dbB = ctxB().firestore();
-  await assertFails(updateDoc(doc(dbB, `users/${USER_A}/documents/two_user_case`), {
+  const foreignRef = doc(dbB, `users/${USER_A}/documents/two_user_case`);
+  await assertFails(getDoc(foreignRef));
+  await assertFails(updateDoc(foreignRef, {
     titulo: "Modificado por otro usuario", updatedAt: serverTimestamp(),
   }));
 });
