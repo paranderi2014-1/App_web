@@ -101,3 +101,16 @@ npm run test:rules
 - Diseñar almacenamiento compartido por organización si el producto decide compartir expedientes.
 - Habilitar Storage únicamente con decisión expresa, presupuesto y pruebas de seguridad.
 - Ejecutar pruebas reales de autenticación Google, Gemini, CRUD, cambio de cuenta y aislamiento entre dos cuentas antes de publicar.
+
+
+## 9. Modo privado de documentos y espacio de trabajo local (31-12-2026)
+
+- `ALLOW_EXTERNAL_DOCUMENT_AI` debe permanecer en `false` por defecto. El middleware `requireExternalDocumentAi` bloquea con HTTP 503 y código `PRIVATE_DOCUMENT_MODE` los endpoints de análisis, indexación, reindexación, preguntas documentales, generación de borradores, análisis de demandas y búsqueda semántica.
+- `store:false` no se considera una medida que impida la transmisión del contenido al proveedor; por eso el bloqueo se aplica antes de ejecutar el procesamiento externo.
+- La habilitación externa requiere decisión expresa del operador y cambio de configuración del servidor. No se habilita desde el navegador.
+- Los registros ya existentes de documentos, resúmenes, vistas previas, QA, fragmentos RAG y metadatos siguen almacenándose en Firestore según el diseño anterior. Firestore Rules limita el acceso por propietario, pero **no constituye cifrado de extremo a extremo**. Esta rama no cifra retroactivamente los registros existentes ni altera Firebase.
+- El nuevo espacio de trabajo privado almacena cronología, matriz de hechos, matriz de pruebas, texto extraído y comparaciones en IndexedDB local cifrado con AES-GCM. La clave no exportable queda en el mismo navegador. No existe sincronización entre dispositivos ni recuperación si se borra el almacenamiento del sitio.
+- La extracción local admite DOCX, XLSX, PPTX, TXT y CSV. PDF se procesa con una heurística limitada; no incluye OCR para documentos escaneados. No se incorpora un modelo LLM local; las operaciones que requieren IA externa permanecen bloqueadas.
+- La comparación documental es textual y orientativa. Las huellas SHA-256 identifican el texto extraído, pero no acreditan autenticidad, integridad del original, firma, admisibilidad ni adulteración.
+- Los vencimientos mantienen la verificación profesional existente. Una fecha solo se marca verificada cuando el operador lo indica; el sistema no calcula ni certifica plazos procesales.
+- CI comprueba type-check, pruebas unitarias, build, smoke test y reglas en Node 22.24.0 y Node 24. Las dependencias Firebase 13.5.1 conservan engines declarados `>=24.12.0`; la ejecución de la aplicación en Node 22 se considera comprobada por pruebas del proyecto, no una ampliación de soporte oficial de Firebase.
