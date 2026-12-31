@@ -782,6 +782,27 @@ test("privacy: external document AI guard only passes after explicit server opt-
 import { compareDocumentText, createStableLegacyCaseId } from "../src/utils/caseWorkspace.ts";
 test("case workspace: text comparison identifies additions and removals", () => { const r=compareDocumentText("A\nB\nC","A\nB alterado\nC\nD"); assert.ok(r.added.includes("D")); assert.ok(r.added.includes("B alterado")); assert.ok(r.removed.includes("B")); });
 test("case workspace: legacy case IDs are stable and owner-scoped", () => { assert.equal(createStableLegacyCaseId("u1","d1"),createStableLegacyCaseId("u1","d1")); assert.notEqual(createStableLegacyCaseId("u1","d1"),createStableLegacyCaseId("u2","d1")); });
+
+test("privacy integration: every external AI route is behind its global gate", () => {
+  const source = fs.readFileSync(new URL("../server.ts", import.meta.url), "utf8");
+  const routes = [
+    '/api/chat', '/api/quick', '/api/research/web', '/api/research/deep',
+    '/api/legal/sources/probe', '/api/legal/jurisprudence/verify',
+    '/api/legal/verify', '/api/legal/monitor/run', '/api/images/generate',
+  ];
+  for (const route of routes) {
+    const line = source.split("\\n").find((entry) => entry.includes(route));
+    assert.ok(line?.includes("requireExternalAi"), `${route} must use the global external-AI privacy gate`);
+  }
+  assert.match(source, /ALLOW_EXTERNAL_AI_PROCESSING !== "true"/);
+  assert.match(source, /app\.post\("\/api\/documents\/analyze",[\s\S]*?requireExternalDocumentAi/);
+});
+test("case isolation integration: document retrieval and association never use case number", () => {
+  const source = fs.readFileSync(new URL("../src/components/DocumentsView.tsx", import.meta.url), "utf8");
+  assert.doesNotMatch(source, /loadDocumentsByCaseNumber/);
+  assert.match(source, /loadDocumentsByCaseId/);
+  assert.match(source, /item\.caseMetadata\?\.caseId === stableCaseId/);
+});
 test("case workspace: comparison preserves repeated lines and ordered changes", () => {
  const r=compareDocumentText("A\nB\nB\nC","A\nB\nC\nB");
  assert.equal(r.unchanged,3); assert.equal(r.similarity,75);
