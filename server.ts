@@ -19,6 +19,7 @@ import {
   isValidModelId,
 } from "./server/gemini.ts";
 import { PARAGUAY_LEGAL_CORPUS } from "./server/legalCorpus.ts";
+import { createPrivateDocumentAiGuard } from "./server/privacy.ts";
 import { buildDocumentIndex, retrieveDocumentContext, type IndexedDocumentChunk } from "./server/documentRag.ts";
 import { loadCaseChunks } from "./server/documentStore.ts";
 import {
@@ -73,6 +74,12 @@ import {
 
 const PORT = Number(process.env.PORT || 3000);
 const isProduction = process.env.NODE_ENV === "production";
+
+// Confidential case documents stay local by default. External document processing
+// requires an explicit server-side opt-in; never infer consent from store:false.
+const requireExternalDocumentAi = createPrivateDocumentAiGuard(
+  process.env.ALLOW_EXTERNAL_DOCUMENT_AI === "true"
+);
 
 const PAID_MODEL_IDS = new Set([
   "gemini-4-carbon",
@@ -537,6 +544,8 @@ app.get("/api/capabilities", (_req, res) => {
   const paid = paidModelsEnabled();
   res.json({
     paidModelsEnabled: paid,
+    privateDocumentMode: process.env.ALLOW_EXTERNAL_DOCUMENT_AI !== "true",
+    externalDocumentAiEnabled: process.env.ALLOW_EXTERNAL_DOCUMENT_AI === "true",
     models: {
       chat: paid
         ? ["gemini-helium", "gemini-3.5-flash-lite", "gemini-4-carbon"]
@@ -738,6 +747,7 @@ app.post("/api/quick", requireAuth, standardAiLimiter, async (req, res) => {
 app.post(
   "/api/documents/analyze",
   requireAuth,
+  requireExternalDocumentAi,
   heavyAiLimiter,
   upload.single("file"),
   async (req, res) => {
@@ -907,7 +917,7 @@ app.post(
 );
 
 // Build a bounded, per-document semantic index. No global document corpus is created.
-app.post("/api/documents/index", requireAuth, heavyAiLimiter, async (req, res) => {
+app.post("/api/documents/index", requireAuth, requireExternalDocumentAi, heavyAiLimiter, async (req, res) => {
   const parsed = z.object({
     text: z.string().trim().min(1).max(120000),
     fileName: z.string().trim().min(1).max(255).optional(),
@@ -937,6 +947,7 @@ app.post("/api/documents/index", requireAuth, heavyAiLimiter, async (req, res) =
 app.post(
   "/api/documents/reindex",
   requireAuth,
+  requireExternalDocumentAi,
   heavyAiLimiter,
   upload.single("file"),
   async (req, res) => {
@@ -995,6 +1006,7 @@ app.post(
 app.post(
   "/api/documents/ask",
   requireAuth,
+  requireExternalDocumentAi,
   standardAiLimiter,
   uploadDocumentFile,
   async (req, res) => {
@@ -1151,7 +1163,7 @@ app.post(
 );
 
 // 4. Legal document drafting (strict Zod validation)
-app.post("/api/drafts/generate", requireAuth, heavyAiLimiter, async (req, res) => {
+app.post("/api/drafts/generate", requireAuth, requireExternalDocumentAi, heavyAiLimiter, async (req, res) => {
   const parsed = DraftRequestSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({
@@ -1370,7 +1382,7 @@ app.post("/api/research/web", requireAuth, researchLimiter, async (req, res) => 
  * Produce un informe preliminar y un proyecto de contestación para revisión profesional.
  * No aprueba ni presenta escritos y no sustituye la verificación documental del abogado.
  */
-app.post("/api/demands/analyze", requireAuth, heavyAiLimiter, async (req, res) => {
+app.post("/api/demands/analyze", requireAuth, requireExternalDocumentAi, heavyAiLimiter, async (req, res) => {
   const schema = z.object({
     demandText: z.string().trim().min(200, "El texto de la demanda debe contener al menos 200 caracteres.").max(120000, "La demanda supera el límite de 120.000 caracteres."),
     jurisdiction: z.string().trim().max(120).optional().default(""),
@@ -1575,6 +1587,7 @@ app.get("/api/research/deep/:id", requireAuth, standardAiLimiter, async (req, re
 app.post(
   "/api/search/semantic",
   requireAuth,
+  requireExternalDocumentAi,
   heavyAiLimiter,
   upload.single("media"),
   async (req, res) => {

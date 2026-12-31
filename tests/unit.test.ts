@@ -26,6 +26,7 @@ import {
 import { partitionMigrationItems } from "../src/utils/migration.ts";
 import { createDraftContentHash } from "../src/utils/draftApproval.ts";
 import { verifyLiveOrgMembership } from "../server/auth.ts";
+import { createPrivateDocumentAiGuard } from "../server/privacy.ts";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -752,4 +753,28 @@ test("jurisprudence: requires complete source text and two distinct matching ide
     (await verifyJurisprudenceRecord({ ...candidate, caseNumber: "1234/2020" }, fetcher)).verificationStatus,
     "no_comprobada"
   );
+});
+
+
+test("privacy: private document AI guard blocks external processing by default", async () => {
+  const guard = createPrivateDocumentAiGuard(false);
+  let nextCalled = false;
+  let statusCode = 0;
+  let payload: any = null;
+  const res = {
+    status(code: number) { statusCode = code; return this; },
+    json(value: any) { payload = value; return this; },
+  };
+  guard({} as any, res as any, (() => { nextCalled = true; }) as any);
+  assert.equal(nextCalled, false);
+  assert.equal(statusCode, 503);
+  assert.equal(payload.code, "PRIVATE_DOCUMENT_MODE");
+  assert.equal(payload.externalProcessing, false);
+});
+
+test("privacy: external document AI guard only passes after explicit server opt-in", () => {
+  const guard = createPrivateDocumentAiGuard(true);
+  let nextCalled = false;
+  guard({} as any, {} as any, (() => { nextCalled = true; }) as any);
+  assert.equal(nextCalled, true);
 });
