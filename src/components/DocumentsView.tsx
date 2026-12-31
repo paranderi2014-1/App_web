@@ -310,17 +310,17 @@ export function DocumentsView({
     try {
       const formData = new FormData();
       formData.append("question", question.trim());
-      const caseNumber = caseDraft.caseNumber.trim() || activeDoc.caseMetadata?.caseNumber.trim() || "";
-      const persistedCaseDocuments = caseNumber && uid
-        ? await loadDocumentsByCaseNumber(uid, caseNumber)
+      const stableCaseId = activeDoc.caseMetadata?.caseId || caseDraft.caseId || `legacy-${activeDoc.id}`;
+      const persistedCaseDocuments = uid
+        ? await loadDocumentsByCaseId(uid, stableCaseId)
         : [];
       const documentsById = new Map(persistedCaseDocuments.map((item) => [item.id, item]));
-      docs.forEach((item) => documentsById.set(item.id, item));
-      const linkedDocuments = caseNumber
-        ? Array.from(documentsById.values()).filter((item) =>
-            item.id !== activeDoc.id && item.caseMetadata?.caseNumber.trim() === caseNumber
-          )
-        : [];
+      docs.forEach((item) => {
+        if (item.caseMetadata?.caseId === stableCaseId) documentsById.set(item.id, item);
+      });
+      const linkedDocuments = Array.from(documentsById.values()).filter((item) =>
+        item.id !== activeDoc.id && item.caseMetadata?.caseId === stableCaseId
+      );
       const caseDocuments = [activeDoc, ...linkedDocuments];
       const caseMaster = caseDocuments.find((item) => item.mimeType === "application/x-lexia-case");
       const caseMetadataSource = caseMaster?.caseMetadata ?? activeDoc.caseMetadata ?? caseDraft;
@@ -360,7 +360,7 @@ export function DocumentsView({
         }
       }
       if (documentIds.length === 0 && !selectedFile && !activeDoc.extractedTextPreview && !activeDoc.analysis.resumenEjecutivo.trim()) {
-        throw new Error("Este expediente todavía no contiene documentos analizables. Adjunta un archivo y asígnale el mismo número de expediente para consultarlo.");
+        throw new Error("Este expediente todavía no contiene documentos analizables. Adjunta un archivo y vincúlalo expresamente mediante el ID permanente del expediente para consultarlo.");
       }
       if (documentIds.length > 0) {
         formData.append("documentIds", JSON.stringify(documentIds));
