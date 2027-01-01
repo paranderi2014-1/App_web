@@ -19,6 +19,7 @@ import {
   isValidModelId,
 } from "./server/gemini.ts";
 import { PARAGUAY_LEGAL_CORPUS } from "./server/legalCorpus.ts";
+import { createPrivateDocumentAiGuard } from "./server/privacy.ts";
 import { buildDocumentIndex, retrieveDocumentContext, type IndexedDocumentChunk } from "./server/documentRag.ts";
 import { loadCaseChunks } from "./server/documentStore.ts";
 import {
@@ -73,6 +74,15 @@ import {
 
 const PORT = Number(process.env.PORT || 3000);
 const isProduction = process.env.NODE_ENV === "production";
+
+// Confidential case documents stay local by default. External document processing
+// requires an explicit server-side opt-in; never infer consent from store:false.
+const requireExternalDocumentAi = createPrivateDocumentAiGuard(
+  process.env.ALLOW_EXTERNAL_DOCUMENT_AI === "true"
+);
+const requireExternalAi = createPrivateDocumentAiGuard(
+  process.env.ALLOW_EXTERNAL_AI_PROCESSING === "true"
+);
 
 const PAID_MODEL_IDS = new Set([
   "gemini-4-carbon",
@@ -406,7 +416,7 @@ app.get("/api/legal/sources", (_req, res) => {
   });
 });
 
-app.post("/api/legal/sources/probe", requireAuth, researchLimiter, async (req, res) => {
+app.post("/api/legal/sources/probe", requireAuth, requireExternalAi, researchLimiter, async (req, res) => {
   const parsed = z.object({ forceRefresh: z.boolean().optional().default(false) }).safeParse(req.body ?? {});
   if (!parsed.success) {
     res.status(400).json({ error: "Parámetros de verificación inválidos.", code: "VALIDATION_ERROR" });
@@ -433,7 +443,7 @@ app.post("/api/legal/sources/probe", requireAuth, researchLimiter, async (req, r
 
 
 /** REM-25: ficha jurisprudencial; solo eleva a verificada si coincide con evidencia íntegra del portal CSJ. */
-app.post("/api/legal/jurisprudence/verify", requireAuth, researchLimiter, async (req, res) => {
+app.post("/api/legal/jurisprudence/verify", requireAuth, requireExternalAi, researchLimiter, async (req, res) => {
   const parsed = z.object({
     chamber: z.string().trim().min(2).max(160),
     agreementAndSentence: z.string().trim().min(2).max(100),
@@ -451,7 +461,7 @@ app.post("/api/legal/jurisprudence/verify", requireAuth, researchLimiter, async 
   }
 });
 
-app.post("/api/legal/verify", requireAuth, researchLimiter, async (req, res) => {
+app.post("/api/legal/verify", requireAuth, requireExternalAi, researchLimiter, async (req, res) => {
   const parsed = z
     .object({
       query: z.string().trim().min(2).max(1200).optional(),
@@ -537,14 +547,17 @@ app.get("/api/capabilities", (_req, res) => {
   const paid = paidModelsEnabled();
   res.json({
     paidModelsEnabled: paid,
+    privateDocumentMode: process.env.ALLOW_EXTERNAL_DOCUMENT_AI !== "true",
+    externalDocumentAiEnabled: process.env.ALLOW_EXTERNAL_DOCUMENT_AI === "true",
+    externalAiEnabled: process.env.ALLOW_EXTERNAL_AI_PROCESSING === "true",
     models: {
       chat: paid
         ? ["gemini-helium", "gemini-3.5-flash-lite", "gemini-4-carbon"]
         : ["gemini-helium", "gemini-3.5-flash-lite"],
       deepResearch: paid,
       imageGeneration: paid,
-      liveVoice: true,
-      semanticSearch: true,
+      liveVoice: process.env.ALLOW_EXTERNAL_AI_PROCESSING === "true",
+      semanticSearch: process.env.ALLOW_EXTERNAL_DOCUMENT_AI === "true",
     },
   });
 });
@@ -554,7 +567,7 @@ app.get("/api/capabilities", (_req, res) => {
 // ---------------------------------------------------------------------------
 
 // 1. Multi-turn streaming legal chatbot
-app.post("/api/chat", requireAuth, standardAiLimiter, async (req, res) => {
+app.post("/api/chat", requireAuth, requireExternalAi, standardAiLimiter, async (req, res) => {
   const parsed = ChatRequestSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({
@@ -697,7 +710,7 @@ app.post("/api/chat", requireAuth, standardAiLimiter, async (req, res) => {
 });
 
 // 2. Low-latency quick assistant (gemini-3.5-flash-lite)
-app.post("/api/quick", requireAuth, standardAiLimiter, async (req, res) => {
+app.post("/api/quick", requireAuth, requireExternalAi, standardAiLimiter, async (req, res) => {
   const parsed = QuickRequestSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({
@@ -738,6 +751,7 @@ app.post("/api/quick", requireAuth, standardAiLimiter, async (req, res) => {
 app.post(
   "/api/documents/analyze",
   requireAuth,
+  requireExternalDocumentAi,
   heavyAiLimiter,
   upload.single("file"),
   async (req, res) => {
@@ -907,7 +921,7 @@ app.post(
 );
 
 // Build a bounded, per-document semantic index. No global document corpus is created.
-app.post("/api/documents/index", requireAuth, heavyAiLimiter, async (req, res) => {
+app.post("/api/documents/index", requireAuth, requireExternalDocumentAi, heavyAiLimiter, async (req, res) => {
   const parsed = z.object({
     text: z.string().trim().min(1).max(120000),
     fileName: z.string().trim().min(1).max(255).optional(),
@@ -937,6 +951,7 @@ app.post("/api/documents/index", requireAuth, heavyAiLimiter, async (req, res) =
 app.post(
   "/api/documents/reindex",
   requireAuth,
+  requireExternalDocumentAi,
   heavyAiLimiter,
   upload.single("file"),
   async (req, res) => {
@@ -995,6 +1010,7 @@ app.post(
 app.post(
   "/api/documents/ask",
   requireAuth,
+  requireExternalDocumentAi,
   standardAiLimiter,
   uploadDocumentFile,
   async (req, res) => {
@@ -1151,7 +1167,7 @@ app.post(
 );
 
 // 4. Legal document drafting (strict Zod validation)
-app.post("/api/drafts/generate", requireAuth, heavyAiLimiter, async (req, res) => {
+app.post("/api/drafts/generate", requireAuth, requireExternalDocumentAi, heavyAiLimiter, async (req, res) => {
   const parsed = DraftRequestSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({
@@ -1272,7 +1288,7 @@ app.get("/api/legal/library/documents/:id",requireAuth,standardAiLimiter,(req,re
 });
 
 // 5B. Web-grounded legal research
-app.post("/api/research/web", requireAuth, researchLimiter, async (req, res) => {
+app.post("/api/research/web", requireAuth, requireExternalAi, researchLimiter, async (req, res) => {
   const parsed = WebResearchRequestSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({
@@ -1370,7 +1386,7 @@ app.post("/api/research/web", requireAuth, researchLimiter, async (req, res) => 
  * Produce un informe preliminar y un proyecto de contestación para revisión profesional.
  * No aprueba ni presenta escritos y no sustituye la verificación documental del abogado.
  */
-app.post("/api/demands/analyze", requireAuth, heavyAiLimiter, async (req, res) => {
+app.post("/api/demands/analyze", requireAuth, requireExternalDocumentAi, heavyAiLimiter, async (req, res) => {
   const schema = z.object({
     demandText: z.string().trim().min(200, "El texto de la demanda debe contener al menos 200 caracteres.").max(120000, "La demanda supera el límite de 120.000 caracteres."),
     jurisdiction: z.string().trim().max(120).optional().default(""),
@@ -1448,7 +1464,7 @@ app.post("/api/demands/analyze", requireAuth, heavyAiLimiter, async (req, res) =
 app.get("/api/legal/monitor", requireAuth, standardAiLimiter, (req, res) => {
   res.json({ events: listLegalMonitorEvents(req.authUser!.uid), scheduled: false, notice: "El monitoreo programado permanece diferido. Los cambios detectados requieren revisión humana y cotejo del documento oficial." });
 });
-app.post("/api/legal/monitor/run", requireAuth, researchLimiter, async (req, res) => {
+app.post("/api/legal/monitor/run", requireAuth, requireExternalAi, researchLimiter, async (req, res) => {
   try {
     const result = await runLegalMonitor(req.authUser!.uid);
     res.json({ ...result, scheduled: false, notice: "La detección de cambios no equivale a modificación, derogación ni cambio de vigencia. Cada alerta queda pendiente de revisión profesional." });
@@ -1465,7 +1481,7 @@ app.post("/api/legal/monitor/:id/review", requireAuth, standardAiLimiter, (req, 
 });
 
 // 5B. Autonomous Deep Research Agent (owner-bound & gated when paid models disabled)
-app.post("/api/research/deep", requireAuth, researchLimiter, async (req, res) => {
+app.post("/api/research/deep", requireAuth, requireExternalAi, researchLimiter, async (req, res) => {
   if (!paidModelsEnabled()) {
     sendPaidDisabled(res, "La investigación profunda autónoma (deep-research-preview-04-2026)");
     return;
@@ -1575,6 +1591,7 @@ app.get("/api/research/deep/:id", requireAuth, standardAiLimiter, async (req, re
 app.post(
   "/api/search/semantic",
   requireAuth,
+  requireExternalDocumentAi,
   heavyAiLimiter,
   upload.single("media"),
   async (req, res) => {
@@ -1711,7 +1728,7 @@ app.post(
 );
 
 // 7. Legal image & diagram generation (gated when paid models disabled)
-app.post("/api/images/generate", requireAuth, heavyAiLimiter, async (req, res) => {
+app.post("/api/images/generate", requireAuth, requireExternalAi, heavyAiLimiter, async (req, res) => {
   if (!paidModelsEnabled()) {
     sendPaidDisabled(res, "El Estudio Visual Legal (gemini-nano-banana-3)");
     return;
@@ -1819,6 +1836,13 @@ server.on("upgrade", (request, socket, head) => {
   const url = new URL(request.url || "/", `http://${request.headers.host || "localhost"}`);
   if (url.pathname !== "/ws/live" && url.pathname !== "/ws/translate") {
     socket.write("HTTP/1.1 404 Not Found\r\n\r\n");
+    socket.destroy();
+    return;
+  }
+
+  // Voice and translation forward audio to an external AI provider. Fail closed.
+  if (process.env.ALLOW_EXTERNAL_AI_PROCESSING !== "true") {
+    socket.write("HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\n\r\n");
     socket.destroy();
     return;
   }

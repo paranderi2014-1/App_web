@@ -560,6 +560,7 @@ function mapDocRecord(d: QueryDocumentSnapshot<DocumentData>): SavedDocumentReco
     indexedAt: data.indexedAt ? tsToIso(data.indexedAt) : undefined,
     extractionStatus: data.extractionStatus === "complete" || data.extractionStatus === "partial" ? data.extractionStatus : "unavailable",
     caseMetadata: data.caseMetadata && typeof data.caseMetadata === "object" ? {
+      caseId: data.caseMetadata.caseId ? String(data.caseMetadata.caseId) : undefined,
       caseNumber: String(data.caseMetadata.caseNumber || ""),
       jurisdiction: String(data.caseMetadata.jurisdiction || ""),
       court: String(data.caseMetadata.court || ""),
@@ -644,7 +645,21 @@ export async function loadDocumentsByCaseNumber(uid: string, caseNumber: string)
     where("ownerId", "==", uid),
     where("caseMetadata.caseNumber", "==", normalized),
     orderBy("updatedAt", "desc"),
-    limit(8)
+    limit(500)
+  );
+  const snap = await withRetry(() => getDocs(q));
+  return snap.docs.map(mapDocRecord);
+}
+
+export async function loadDocumentsByCaseId(uid: string, caseId: string): Promise<SavedDocumentRecord[]> {
+  const normalized = caseId.trim();
+  if (!normalized) return [];
+  const q = query(
+    collection(db, `users/${uid}/documents`),
+    where("ownerId", "==", uid),
+    where("caseMetadata.caseId", "==", normalized),
+    orderBy("updatedAt", "desc"),
+    limit(500)
   );
   const snap = await withRetry(() => getDocs(q));
   return snap.docs.map(mapDocRecord);
@@ -695,6 +710,7 @@ export async function saveUserDocument(
       ...(record.extractionStatus ? { extractionStatus: record.extractionStatus } : {}),
       ...(record.caseMetadata ? {
         caseMetadata: {
+          ...(record.caseMetadata.caseId ? { caseId: clampStr(record.caseMetadata.caseId, 160) } : {}),
           caseNumber: clampStr(record.caseMetadata.caseNumber.trim(), 120),
           jurisdiction: clampStr(record.caseMetadata.jurisdiction, 80),
           court: clampStr(record.caseMetadata.court, 200),

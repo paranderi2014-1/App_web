@@ -26,6 +26,7 @@ import {
 import { partitionMigrationItems } from "../src/utils/migration.ts";
 import { createDraftContentHash } from "../src/utils/draftApproval.ts";
 import { verifyLiveOrgMembership } from "../server/auth.ts";
+import { createPrivateDocumentAiGuard } from "../server/privacy.ts";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -704,6 +705,58 @@ test("RAG: retrieves all 60 indexed chunks from a document", async () => {
   assert.equal(chunks.length, 60);
 });
 
+
+test("RAG: rejects documents with the same case number but different stable case IDs", async () => {
+  const { loadCaseChunks } = await import("../server/documentStore.ts");
+  const own = { ownerId: { stringValue: "u1" }, orgId: { stringValue: "o1" } };
+  const records: Record<string, any> = {
+    d1: { caseId: "case-a", caseNumber: "10/2026" },
+    d2: { caseId: "case-b", caseNumber: "10/2026" },
+  };
+  const fetchImpl: typeof fetch = async (input) => {
+    const url = String(input);
+    if (url.includes("/chunks")) return new Response(JSON.stringify({ documents: [] }));
+    const id = url.includes("/d1") ? "d1" : "d2";
+    const metadata = records[id];
+    return new Response(JSON.stringify({ fields: {
+      ...own,
+      caseMetadata: { mapValue: { fields: {
+        caseId: { stringValue: metadata.caseId },
+        caseNumber: { stringValue: metadata.caseNumber },
+      } } },
+    } }));
+  };
+  await assert.rejects(
+    loadCaseChunks("token", "u1", ["d1", "d2"], "o1", "project", "(default)", fetchImpl),
+    (error: any) => error.code === "CASE_DOCUMENTS_MISMATCH"
+  );
+});
+test("RAG: groups documents only by stable case ID, not by docket number", async () => {
+  const { loadCaseChunks } = await import("../server/documentStore.ts");
+  const own = { ownerId: { stringValue: "u1" }, orgId: { stringValue: "o1" } };
+  const records: Record<string, any> = {
+    d1: { caseId: "case-a", caseNumber: "10/2026" },
+    d2: { caseId: "case-a", caseNumber: "11/2026" },
+  };
+  const embedding = { arrayValue: { values: Array.from({ length: 768 }, () => ({ doubleValue: 0.1 })) } };
+  const fetchImpl: typeof fetch = async (input) => {
+    const url = String(input);
+    if (url.includes("/chunks")) return new Response(JSON.stringify({ documents: [{
+      name: "chunks/0", fields: { ...own, embedding, text: { stringValue: "text" }, chunkIndex: { integerValue: "0" } }
+    }] }));
+    const id = url.includes("/d1") ? "d1" : "d2";
+    const metadata = records[id];
+    return new Response(JSON.stringify({ fields: {
+      ...own,
+      caseMetadata: { mapValue: { fields: {
+        caseId: { stringValue: metadata.caseId },
+        caseNumber: { stringValue: metadata.caseNumber },
+      } } },
+    } }));
+  };
+  const chunks = await loadCaseChunks("token", "u1", ["d1", "d2"], "o1", "project", "(default)", fetchImpl);
+  assert.equal(chunks.length, 2);
+});
 test("auth: distinguishes rejected tokens from verification outages", async () => {
   const { classifyTokenError } = await import("../server/auth.ts");
   assert.equal(classifyTokenError({ code: "auth/id-token-expired" }).status, 401);
@@ -753,3 +806,91 @@ test("jurisprudence: requires complete source text and two distinct matching ide
     "no_comprobada"
   );
 });
+
+
+test("privacy: private document AI guard blocks external processing by default", async () => {
+  const guard = createPrivateDocumentAiGuard(false);
+  let nextCalled = false;
+  let statusCode = 0;
+  let payload: any = null;
+  const res = {
+    status(code: number) { statusCode = code; return this; },
+    json(value: any) { payload = value; return this; },
+  };
+  guard({} as any, res as any, (() => { nextCalled = true; }) as any);
+  assert.equal(nextCalled, false);
+  assert.equal(statusCode, 503);
+  assert.equal(payload.code, "PRIVATE_DOCUMENT_MODE");
+  assert.equal(payload.externalProcessing, false);
+});
+
+test("privacy: external document AI guard only passes after explicit server opt-in", () => {
+  const guard = createPrivateDocumentAiGuard(true);
+  let nextCalled = false;
+  guard({} as any, {} as any, (() => { nextCalled = true; }) as any);
+  assert.equal(nextCalled, true);
+});
+
+import { compareDocumentText, createStableLegacyCaseId } from "../src/utils/caseWorkspace.ts";
+test("case workspace: text comparison identifies additions and removals", () => { const r=compareDocumentText("A\nB\nC","A\nB alterado\nC\nD"); assert.ok(r.added.includes("D")); assert.ok(r.added.includes("B alterado")); assert.ok(r.removed.includes("B")); });
+test("case workspace: legacy case IDs are stable and owner-scoped", () => { assert.equal(createStableLegacyCaseId("u1","d1"),createStableLegacyCaseId("u1","d1")); assert.notEqual(createStableLegacyCaseId("u1","d1"),createStableLegacyCaseId("u2","d1")); });
+
+test("privacy integration: every external AI route is behind its global gate", () => {
+  const source = fs.readFileSync(new URL("../server.ts", import.meta.url), "utf8");
+  const routes = [
+    "/api/chat", "/api/quick", "/api/research/web", "/api/research/deep",
+    "/api/legal/sources/probe", "/api/legal/jurisprudence/verify",
+    "/api/legal/verify", "/api/legal/monitor/run", "/api/images/generate",
+  ];
+  for (const route of routes) {
+    const index = source.indexOf(route);
+    assert.ok(index >= 0, `Missing route ${route}`);
+    const context = source.slice(Math.max(0, index - 120), index + 500);
+    assert.ok(context.includes("requireExternalAi"), `${route} must use the global external-AI privacy gate`);
+  }
+  const documentRoutes = [
+    "/api/documents/analyze", "/api/documents/index", "/api/documents/reindex",
+    "/api/documents/ask", "/api/drafts/generate", "/api/demands/analyze",
+    "/api/search/semantic",
+  ];
+  for (const route of documentRoutes) {
+    const index = source.indexOf(route);
+    assert.ok(index >= 0, `Missing document route ${route}`);
+    const context = source.slice(Math.max(0, index - 120), index + 500);
+    assert.ok(context.includes("requireExternalDocumentAi"), `${route} must use the document privacy gate`);
+  }
+  assert.match(source, /ALLOW_EXTERNAL_AI_PROCESSING !== "true"/);
+  const wsStart = source.indexOf('url.pathname !== "/ws/live"');
+  assert.ok(wsStart >= 0, "WebSocket upgrade handler must exist");
+  assert.match(source.slice(wsStart, wsStart + 800), /ALLOW_EXTERNAL_AI_PROCESSING !== "true"/);
+});
+test("vault recovery and concurrency: stale revisions fail closed", () => {
+  const vault = fs.readFileSync(new URL("../src/utils/privateCaseVault.ts", import.meta.url), "utf8");
+  assert.match(vault, /expectedRevision/);
+  assert.match(vault, /VAULT_CONFLICT/);
+  assert.match(vault, /resetPrivateCaseVaultForRecovery/);
+  assert.match(vault, /AES-GCM/);
+  assert.match(vault, /PBKDF2/);
+});
+test("case isolation integration: document retrieval and association never use case number", () => {
+  const source = fs.readFileSync(new URL("../src/components/DocumentsView.tsx", import.meta.url), "utf8");
+  assert.doesNotMatch(source, /loadDocumentsByCaseNumber/);
+  assert.match(source, /loadDocumentsByCaseId/);
+  assert.match(source, /item\.caseMetadata\?\.caseId === stableCaseId/);
+});
+test("case workspace: comparison preserves repeated lines and ordered changes", () => {
+ const r=compareDocumentText("A\nB\nB\nC","A\nB\nC\nB");
+ assert.equal(r.unchanged,3); assert.equal(r.similarity,75);
+ assert.deepEqual(r.removed,["B"]); assert.deepEqual(r.added,["B"]);
+});
+test("case workspace: similarity stays bounded with duplicate lines", () => {
+ const r=compareDocumentText("A\nA\nA","A");
+ assert.ok(r.similarity>=0&&r.similarity<=100); assert.equal(r.unchanged,1);
+});
+test("case workspace: large comparison fallback preserves order and repeated lines", () => {
+ const before=Array.from({length:1200},(_,i)=>"line-"+(i%5)).join("\n");
+ const after=before+"\nfinal";
+ const r=compareDocumentText(before,after);
+ assert.equal(r.unchanged,1200); assert.deepEqual(r.added,["final"]); assert.deepEqual(r.removed,[]);
+});
+

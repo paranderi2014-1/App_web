@@ -258,7 +258,12 @@ export interface ExpedienteTask {
   completedAt?: string;
 }
 
+export interface CaseTimelineEntry { id: string; eventDate: string; recordedAt: string; title: string; description: string; sourceLabel?: string; sourcePage?: string; verificationStatus: "verified" | "unverified" | "corrected"; }
+export type CaseFactStatus = "alleged" | "admitted" | "denied" | "controversial" | "unverified";
+export interface CaseFact { id: string; statement: string; status: CaseFactStatus; sourceLabel: string; sourcePage?: string; notes: string; }
+export interface CaseEvidence { id: string; title: string; evidenceType: string; sourceLabel: string; sourcePage?: string; authenticityStatus: "not_assessed" | "verified" | "challenged"; admissibilityStatus: "not_assessed" | "admitted" | "challenged" | "excluded"; notes: string; }
 export interface ExpedienteMetadata {
+  caseId?: string;
   caseNumber: string;
   jurisdiction: string;
   court: string;
@@ -272,6 +277,9 @@ export interface ExpedienteMetadata {
   assignedTo: string;
   notes: string;
   tasks: ExpedienteTask[];
+  timeline?: CaseTimelineEntry[];
+  facts?: CaseFact[];
+  evidence?: CaseEvidence[];
 }
 
 export interface SavedDocumentRecord {

@@ -3,12 +3,13 @@ import { Edit2, ExternalLink, FileText, RefreshCw, Search, Send, Trash2, Upload 
 import type { CitationSource, CustomSemanticDoc, DocumentChunkRecord, DocumentQaEntry, ExpedienteMetadata, ExpedienteTask, LegalTrace, SavedDocumentRecord } from "../types.ts";
 import { saveDocumentChunks, saveUserDocument } from "../utils/firestoreSync.ts";
 import { authenticatedFetch } from "../utils/api.ts";
-import { loadDocumentQa, loadDocumentsByCaseNumber, saveDocumentQaEntry, uploadExpedienteFile } from "../utils/firestoreSync.ts";
+import { loadDocumentQa, loadDocumentsByCaseId, saveDocumentQaEntry, uploadExpedienteFile } from "../utils/firestoreSync.ts";
 import { formatBytes, formatShortDate } from "../utils/storage.ts";
 import { ConfirmDialog } from "./ConfirmDialog.tsx";
 import { ExportButtons } from "./ExportButtons.tsx";
 import { LegalTracePanel } from "./LegalTracePanel.tsx";
 import { MarkdownContent } from "./MarkdownContent.tsx";
+import { CaseWorkspacePanel } from "./CaseWorkspacePanel.tsx";
 
 interface DocumentsViewProps {
   docs: SavedDocumentRecord[];
@@ -60,6 +61,7 @@ export function DocumentsView({
   const [analysisSources, setAnalysisSources] = useState<CitationSource[]>([]);
   const [sourcesDocId, setSourcesDocId] = useState("");
   const [caseDraft, setCaseDraft] = useState<ExpedienteMetadata>({
+    caseId: "",
     caseNumber: "", jurisdiction: "", court: "", district: "", clientName: "",
     opposingParty: "", clientRole: "", proceduralStage: "", status: "activo",
     openedAt: "", assignedTo: "", notes: "", tasks: [],
@@ -89,19 +91,14 @@ export function DocumentsView({
   useEffect(() => {
     let cancelled = false;
     const emptyMetadata: ExpedienteMetadata = {
+      caseId: activeDoc?.caseMetadata?.caseId || (activeDoc ? `legacy-${activeDoc.id}` : ""),
       caseNumber: "", jurisdiction: "", court: "", district: "", clientName: "",
       opposingParty: "", clientRole: "", proceduralStage: "", status: "activo",
       openedAt: "", assignedTo: "", notes: "", tasks: [],
     };
     setCaseDraft(activeDoc?.caseMetadata ?? emptyMetadata);
-    if (uid && activeDoc?.caseMetadata?.caseNumber.trim()) {
-      void loadDocumentsByCaseNumber(uid, activeDoc.caseMetadata.caseNumber.trim())
-        .then((related) => {
-          const master = related.find((item) => item.mimeType === "application/x-lexia-case");
-          if (!cancelled && master?.caseMetadata) setCaseDraft(master.caseMetadata);
-        })
-        .catch(() => undefined);
-    }
+    // A matching case number is descriptive, not a unique identity. Never auto-link
+    // documents by number; only an explicit, stable caseId may group records.
     setTaskTitle("");
     setTaskDescription("");
     setTaskDueDate("");
@@ -313,17 +310,17 @@ export function DocumentsView({
     try {
       const formData = new FormData();
       formData.append("question", question.trim());
-      const caseNumber = caseDraft.caseNumber.trim() || activeDoc.caseMetadata?.caseNumber.trim() || "";
-      const persistedCaseDocuments = caseNumber && uid
-        ? await loadDocumentsByCaseNumber(uid, caseNumber)
+      const stableCaseId = activeDoc.caseMetadata?.caseId || caseDraft.caseId || `legacy-${activeDoc.id}`;
+      const persistedCaseDocuments = uid
+        ? await loadDocumentsByCaseId(uid, stableCaseId)
         : [];
       const documentsById = new Map(persistedCaseDocuments.map((item) => [item.id, item]));
-      docs.forEach((item) => documentsById.set(item.id, item));
-      const linkedDocuments = caseNumber
-        ? Array.from(documentsById.values()).filter((item) =>
-            item.id !== activeDoc.id && item.caseMetadata?.caseNumber.trim() === caseNumber
-          )
-        : [];
+      docs.forEach((item) => {
+        if (item.caseMetadata?.caseId === stableCaseId) documentsById.set(item.id, item);
+      });
+      const linkedDocuments = Array.from(documentsById.values()).filter((item) =>
+        item.id !== activeDoc.id && item.caseMetadata?.caseId === stableCaseId
+      );
       const caseDocuments = [activeDoc, ...linkedDocuments];
       const caseMaster = caseDocuments.find((item) => item.mimeType === "application/x-lexia-case");
       const caseMetadataSource = caseMaster?.caseMetadata ?? activeDoc.caseMetadata ?? caseDraft;
@@ -363,7 +360,7 @@ export function DocumentsView({
         }
       }
       if (documentIds.length === 0 && !selectedFile && !activeDoc.extractedTextPreview && !activeDoc.analysis.resumenEjecutivo.trim()) {
-        throw new Error("Este expediente todavía no contiene documentos analizables. Adjunta un archivo y asígnale el mismo número de expediente para consultarlo.");
+        throw new Error("Este expediente todavía no contiene documentos analizables. Adjunta un archivo y vincúlalo expresamente mediante el ID permanente del expediente para consultarlo.");
       }
       if (documentIds.length > 0) {
         formData.append("documentIds", JSON.stringify(documentIds));
@@ -471,6 +468,7 @@ export function DocumentsView({
       extractionStatus: "unavailable",
       chunkCount: 0,
       caseMetadata: {
+        caseId: `case-${crypto.randomUUID()}`,
         caseNumber: "", jurisdiction: "", court: "", district: "", clientName: "",
         opposingParty: "", clientRole: "", proceduralStage: "", status: "activo",
         openedAt: now.slice(0, 10), assignedTo: "", notes: "", tasks: [],
@@ -493,17 +491,31 @@ export function DocumentsView({
     setCaseSaving(true);
     setError("");
     try {
-      const related = uid && caseDraft.caseNumber.trim()
-        ? await loadDocumentsByCaseNumber(uid, caseDraft.caseNumber.trim()).catch(() => [])
-        : [];
-      const masterRecord = related.find((item) => item.mimeType === "application/x-lexia-case");
-      const targetRecord = activeDoc.mimeType === "application/x-lexia-case" ? activeDoc : masterRecord ?? activeDoc;
-      const updatedDoc: SavedDocumentRecord = { ...targetRecord, caseMetadata: caseDraft };
-      if (onPersistDoc) await onPersistDoc(updatedDoc);
-      else if (uid) await saveUserDocument(uid, updatedDoc, orgId);
-      onChangeDocs((prev) => prev.some((item) => item.id === updatedDoc.id)
-        ? prev.map((item) => item.id === updatedDoc.id ? updatedDoc : item)
-        : [updatedDoc, ...prev]);
+      const persistedCaseId = activeDoc.caseMetadata?.caseId;
+      const stableCaseId = persistedCaseId || caseDraft.caseId || `legacy-${activeDoc.id}`;
+      if (persistedCaseId && caseDraft.caseId && persistedCaseId !== caseDraft.caseId) {
+        throw new Error("La identidad permanente del expediente no puede modificarse.");
+      }
+      // Query errors abort the save; they are never interpreted as an empty case.
+      const relatedById = uid ? await loadDocumentsByCaseId(uid, stableCaseId) : [];
+      const related = [...new Map([...relatedById, activeDoc].map((item) => [item.id, item])).values()];
+      const targetRecord = activeDoc.mimeType === "application/x-lexia-case"
+        ? activeDoc
+        : related.find((item) => item.mimeType === "application/x-lexia-case") ?? activeDoc;
+      const caseMetadata = { ...caseDraft, caseId: stableCaseId };
+      const updatedRecords = related.map((item) => ({ ...item, caseMetadata }));
+      for (const updatedDoc of updatedRecords) {
+        // Count/audit the case-level save once; propagate linkage to sibling records
+        // without inflating the document-analysis usage metric.
+        if (updatedDoc.id === targetRecord.id && onPersistDoc) await onPersistDoc(updatedDoc);
+        else if (uid) await saveUserDocument(uid, updatedDoc, orgId);
+      }
+      setCaseDraft(caseMetadata);
+      onChangeDocs((prev) => {
+        const next = new Map(prev.map((item) => [item.id, item]));
+        updatedRecords.forEach((item) => next.set(item.id, item));
+        return Array.from(next.values());
+      });
       setIndexedNotice("Datos del expediente guardados en el registro principal.");
       setTimeout(() => setIndexedNotice(""), 4000);
     } catch (err: any) {
@@ -1011,7 +1023,7 @@ export function DocumentsView({
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
                     <h3 className="text-sm font-semibold text-[#111827]">Gestión del expediente</h3>
-                    <p className="text-xs text-[#6B7280]">Datos procesales, responsables, actuaciones pendientes y vencimientos documentados. Conserva esta ficha en el expediente principal y asigna el mismo número a cada documento complementario para consultarlos en conjunto.</p>
+                    <p className="text-xs text-[#6B7280]">Datos procesales, responsables, actuaciones pendientes y vencimientos documentados. Los documentos complementarios solo se vinculan mediante el ID permanente del expediente; el número no es una clave de asociación.</p>
                     <p className="mt-1 text-[11px] font-medium text-[#374151]">
                       {caseDraft.tasks.filter((task) => task.status === "pendiente" || task.status === "en_curso").length} actuaciones abiertas · {caseDraft.tasks.filter((task) => task.dueDate && task.dueDateVerified && task.dueDate < new Date().toLocaleDateString("en-CA") && task.status !== "cumplida" && task.status !== "cancelada").length} vencimientos confirmados superados
                     </p>
@@ -1025,8 +1037,14 @@ export function DocumentsView({
                     {caseSaving ? "Guardando..." : "Guardar expediente"}
                   </button>
                 </div>
+                {!activeDoc.caseMetadata?.caseId && <label className="block text-xs text-[#4B5563]">Vincular explícitamente a un expediente existente
+                  <select value={(caseDraft.caseId || "").startsWith("legacy-") ? "" : (caseDraft.caseId || "")} onChange={(e) => setCaseDraft((p) => ({ ...p, caseId: e.target.value || `legacy-${activeDoc.id}` }))} className="mt-1 w-full border border-[#D1D5DB] rounded-md px-3 py-2 text-sm text-[#111827]">
+                    <option value="">Mantener como expediente independiente</option>
+                    {docs.filter((item, index, all) => item.mimeType === "application/x-lexia-case" && Boolean(item.caseMetadata?.caseId) && all.findIndex((other) => other.caseMetadata?.caseId === item.caseMetadata?.caseId) === index).map((item) => <option key={item.caseMetadata!.caseId} value={item.caseMetadata!.caseId}>{item.caseMetadata!.caseNumber || "Sin número"} · {item.caseMetadata!.court || item.caseMetadata!.jurisdiction || "Órgano no indicado"} · {item.caseMetadata!.caseId}</option>)}
+                  </select>
+                </label>}
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                  <label className="text-xs text-[#4B5563]">N.º de expediente
+                  <label className="text-xs text-[#4B5563]">ID permanente: {caseDraft.caseId || `legacy-${activeDoc.id}`} · N.º de expediente
                     <input value={caseDraft.caseNumber} onChange={(e) => setCaseDraft((p) => ({ ...p, caseNumber: e.target.value }))} placeholder="Número / año" className="mt-1 w-full border border-[#D1D5DB] rounded-md px-3 py-2 text-sm text-[#111827]" />
                   </label>
                   <label className="text-xs text-[#4B5563]">Fuero / jurisdicción
@@ -1123,6 +1141,12 @@ export function DocumentsView({
                   </div>
                 </div>
               </section>
+
+              <CaseWorkspacePanel
+                caseId={caseDraft.caseId || `legacy-${activeDoc.id}`}
+                documents={docs.filter((item) => item.caseMetadata?.caseId === (caseDraft.caseId || `legacy-${activeDoc.id}`))}
+                activeDocument={activeDoc}
+              />
 
               {/* Grounded follow-up Q&A (now persisted to Firestore subcollection!) */}
               <div className="border-t border-[#E5E7EB] pt-5 space-y-4">

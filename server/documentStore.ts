@@ -49,7 +49,7 @@ export async function loadCaseChunks(
     fail("La selección de documentos no es válida.", 400, "DOCUMENT_IDS_INVALID");
   }
   const base = firestoreBase(projectId, databaseId);
-  const documents: Array<{ id: string; fileName: string; caseNumber: string }> = [];
+  const documents: Array<{ id: string; fileName: string; caseId: string }> = [];
   for (const id of ids) {
     const response = await fetchImpl(`${base}/users/${encodeURIComponent(uid)}/documents/${encodeURIComponent(id)}`, {
       headers: { Authorization: `Bearer ${token}`, Accept: "application/json" },
@@ -61,11 +61,13 @@ export async function loadCaseChunks(
     const fields = doc.fields ?? {};
     if (valueString(fields.ownerId) !== uid || valueString(fields.orgId) !== expectedOrgId) fail("El documento no pertenece al usuario y organización autenticados.", 403, "DOCUMENT_FORBIDDEN");
     const caseFields = fields.caseMetadata?.mapValue?.fields ?? {};
-    documents.push({ id, fileName: valueString(fields.fileName) || id, caseNumber: valueString(caseFields.caseNumber).trim() });
+    documents.push({ id, fileName: valueString(fields.fileName) || id, caseId: valueString(caseFields.caseId).trim() });
   }
-  const caseNumbers = new Set(documents.map((doc) => doc.caseNumber).filter(Boolean));
-  if (documents.length > 1 && (caseNumbers.size !== 1 || documents.some((doc) => !doc.caseNumber))) {
-    fail("Los documentos seleccionados no pertenecen al mismo número de expediente.", 422, "CASE_DOCUMENTS_MISMATCH");
+  // A docket number is not a unique key across courts or jurisdictions.
+  // Multi-document RAG is allowed only when every record carries the same stable caseId.
+  const caseIds = new Set(documents.map((doc) => doc.caseId).filter(Boolean));
+  if (documents.length > 1 && (caseIds.size !== 1 || documents.some((doc) => !doc.caseId))) {
+    fail("Los documentos seleccionados no pertenecen al mismo expediente identificado por caseId.", 422, "CASE_DOCUMENTS_MISMATCH");
   }
 
   const chunks: IndexedDocumentChunk[] = [];
